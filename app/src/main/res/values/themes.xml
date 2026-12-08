@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.Zach" parent="Theme.MaterialComponents.DayNight.DarkActionBar">
-        <item name="colorPrimary">#00C853</item>
-        <item name="colorPrimaryVariant">#009624</item>
-        <item name="colorOnPrimary">#000000</item>
-        <item name="android:windowBackground">#121212</item>
-        <item name="colorSurface">#1E1E1E</item>
+        <item name="colorPrimary">#7C4DFF</item>
+        <item name="colorPrimaryVariant">#5E35B1</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="android:windowBackground">#0F0F1A</item>
+        <item name="colorSurface">#1E1E2E</item>
     </style>
 </resources>
