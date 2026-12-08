@@ -1,0 +1,403 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#121212"
+    android:padding="16dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="ZACH PERFORMANCE"
+            android:textColor="#00C853"
+            android:textSize="24sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Versão bruta de teste — v0.1.0"
+            android:textColor="#AAAAAA"
+            android:textSize="14sp" />
+
+        <!-- Shizuku -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="Shizuku"
+            android:textColor="#FFFFFF"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvShizukuStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Verificando Shizuku…"
+            android:textColor="#FFFFFF"
+            android:textSize="16sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="O Shizuku serve SÓ para ler informações do celular (bateria, CPU, GPU, temperatura) e aplicar melhorias que você aprovar. Ele não lê suas mensagens, fotos ou senhas."
+            android:textColor="#CCCCCC"
+            android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/btnShizuku"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Pedir permissão do Shizuku"
+            android:textSize="18sp" />
+
+        <Button
+            android:id="@+id/btnShizukuHelp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Como ligar o Shizuku"
+            android:textSize="16sp" />
+
+        <!-- Dashboard -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="Painel do celular"
+            android:textColor="#FFFFFF"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView android:id="@+id/tvBattery" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Bateria: —" android:textColor="#FFFFFF" android:textSize="17sp" />
+        <TextView android:id="@+id/tvCpu" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="CPU: —" android:textColor="#FFFFFF" android:textSize="17sp" />
+        <TextView android:id="@+id/tvGpu" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="GPU: —" android:textColor="#FFFFFF" android:textSize="17sp" />
+        <TextView android:id="@+id/tvTemp" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Temperatura: —" android:textColor="#FFFFFF" android:textSize="17sp" />
+        <TextView android:id="@+id/tvRam" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="RAM: —" android:textColor="#FFFFFF" android:textSize="17sp" />
+        <TextView android:id="@+id/tvStorage" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Armazenamento: —" android:textColor="#FFFFFF" android:textSize="17sp" />
+        <TextView android:id="@+id/tvModel" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Aparelho detectado: —" android:textColor="#00C853" android:textSize="17sp" android:textStyle="bold" />
+        <TextView android:id="@+id/tvDeviceDetails" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Detalhes do aparelho: —" android:textColor="#AAAAAA" android:textSize="15sp" />
+
+        <Button
+            android:id="@+id/btnRefresh"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Atualizar dados"
+            android:textSize="18sp" />
+
+        <!-- Benchmark -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="Teste de desempenho"
+            android:textColor="#FFFFFF"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvBenchmark"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Nenhum teste feito ainda."
+            android:textColor="#FFFFFF"
+            android:textSize="17sp" />
+
+        <TextView
+            android:id="@+id/tvScores"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Antes: —    Depois: —    Melhora: —"
+            android:textColor="#00C853"
+            android:textSize="17sp"
+            android:textStyle="bold" />
+
+        <ProgressBar
+            android:id="@+id/progressBenchmark"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/btnBenchmark"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="TESTAR DESEMPENHO"
+            android:textSize="20sp" />
+
+        <!-- Agente -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="Agente de melhoria"
+            android:textColor="#FFFFFF"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="O agente primeiro lê o estado ATUAL do seu celular (bateria, CPU, temperatura, RAM) e depois pesquisa na internet métodos para esse estado. Nada é aplicado sem você aprovar antes."
+            android:textColor="#CCCCCC"
+            android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/btnPesquisarAgente"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="PESQUISAR MELHORIAS PARA O MEU CELULAR"
+            android:textSize="18sp" />
+
+        <TextView
+            android:id="@+id/tvAgentStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Nenhuma pesquisa feita ainda. Toque no botão acima."
+            android:textColor="#FFFFFF"
+            android:textSize="15sp" />
+
+        <LinearLayout
+            android:id="@+id/agentList"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+
+        <!-- Central de permissões -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="Central de permissões"
+            android:textColor="#FFFFFF"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Cada permissão é pedida separadamente, com o motivo. Se negar, o recurso fica indisponível — o app não finge que funcionou."
+            android:textColor="#CCCCCC"
+            android:textSize="14sp" />
+
+        <LinearLayout
+            android:id="@+id/permList"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+
+        <!-- Game Turbo -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="Game Turbo"
+            android:textColor="#FFFFFF"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvModoAtivo"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Modo ativo: Equilibrado"
+            android:textColor="#00C853"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnModoEquilibrado"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Equilibrado"
+                android:textSize="15sp" />
+
+            <Button
+                android:id="@+id/btnModoBateria"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Bateria"
+                android:textSize="15sp" />
+
+            <Button
+                android:id="@+id/btnModoTurbo"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Turbo"
+                android:textSize="15sp" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Turbo: fecha apps em 2º plano, liga Não Perturbe e deixa o jogo sem restrição de bateria. Bateria: restringe o 2º plano e sugere brilho baixo. Equilibrado: meio-termo. O app NÃO muda relógio de CPU/GPU — isso precisa de root."
+            android:textColor="#CCCCCC"
+            android:textSize="14sp" />
+
+        <CheckBox
+            android:id="@+id/cbBloquearNotificacoes"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Bloquear notificações enquanto joga"
+            android:textColor="#FFFFFF"
+            android:textSize="17sp" />
+
+        <CheckBox
+            android:id="@+id/cbDnd"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Não Perturbe enquanto joga"
+            android:textColor="#FFFFFF"
+            android:textSize="17sp" />
+
+        <CheckBox
+            android:id="@+id/cbBloquearChamadas"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Bloquear chamadas enquanto joga (via Não Perturbe total)"
+            android:textColor="#FFFFFF"
+            android:textSize="17sp" />
+
+        <TextView
+            android:id="@+id/tvOverlayStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Bolinha flutuante: desligada. Quando ligada, aparece um círculo verde com “Z” por cima do jogo — arraste para mover, toque para abrir o painel do Game Turbo."
+            android:textColor="#FFFFFF"
+            android:textSize="16sp" />
+
+        <Button
+            android:id="@+id/btnOverlay"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Ligar bolinha flutuante do Game Turbo"
+            android:textSize="17sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="1) Otimizar o celular / jogo para rodar liso"
+            android:textColor="#FFFFFF"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnOtimizarJogo"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Otimizar agora (modo ativo)"
+            android:textSize="17sp" />
+
+        <TextView
+            android:id="@+id/tvOtimizarStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text=""
+            android:textColor="#00C853"
+            android:textSize="15sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="2) Fechar apps em segundo plano"
+            android:textColor="#FFFFFF"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnFecharAppsTurbo"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Fechar apps em 2º plano agora"
+            android:textSize="17sp" />
+
+        <TextView
+            android:id="@+id/tvFecharAppsStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text=""
+            android:textColor="#00C853"
+            android:textSize="15sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="3) Gravar tela"
+            android:textColor="#FFFFFF"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnGravarTela"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Gravar tela"
+            android:textSize="17sp" />
+
+        <TextView
+            android:id="@+id/tvGravacaoStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Gravação: parada"
+            android:textColor="#FFFFFF"
+            android:textSize="15sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="Meus jogos (configuração por jogo)"
+            android:textColor="#FFFFFF"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Toque num jogo para ver a análise dele e escolher o modo, o Não Perturbe e o bloqueio de notificações só para ele."
+            android:textColor="#CCCCCC"
+            android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/btnAtualizarJogos"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Atualizar lista de jogos"
+            android:textSize="16sp" />
+
+        <LinearLayout
+            android:id="@+id/gameList"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="Aviso: leituras marcadas como “não disponível” são reais — o app não inventa número. Ações que precisam de root aparecem como “precisa de root” e não são fingidas."
+            android:textColor="#888888"
+            android:textSize="13sp" />
+    </LinearLayout>
+</ScrollView>
