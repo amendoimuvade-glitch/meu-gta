@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Zach Performance — ícone adaptativo (foreground).
+  "Z" em roxo (#7C4DFF, gradiente #B388FF -> #5E35B1) com brilho suave.
+  Viewport 108x108 (padrão de adaptive icon). Seguro dentro da área
+  central de 66dp: o "Z" ocupa x 26-82 / y 28-80.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Brilho suave atrás do Z -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="1.10"
+        android:scaleY="1.10">
+        <path
+            android:fillColor="#7C4DFF"
+            android:fillAlpha="0.25"
+            android:pathData="M26,28 H82 V40 L44,68 H82 V80 H26 V68 L64,40 H26 Z" />
+    </group>
+
+    <!-- Z em roxo com gradiente vertical -->
+    <path
+        android:pathData="M26,28 H82 V40 L44,68 H82 V80 H26 V68 L64,40 H26 Z">
+        <gradient
+            android:type="linear"
+            android:startX="54"
+            android:startY="24"
+            android:endX="54"
+            android:endY="84"
+            android:startColor="#B388FF"
+            android:centerColor="#7C4DFF"
+            android:endColor="#5E35B1" />
+    </path>
+
+</vector>
