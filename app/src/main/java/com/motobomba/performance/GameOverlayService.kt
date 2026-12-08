@@ -148,7 +148,7 @@ class GameOverlayService : Service(), Choreographer.FrameCallback {
             setTextColor(0xFFFFFFFF.toInt())
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(0xFF00C853.toInt())
+                setColor(0xFF7C4DFF.toInt())
                 setStroke(dp(2), 0xFFFFFFFF.toInt())
             }
         }
@@ -226,7 +226,7 @@ class GameOverlayService : Service(), Choreographer.FrameCallback {
                 shape = GradientDrawable.RECTANGLE
                 setColor(0xF2222222.toInt())
                 cornerRadius = dp(16).toFloat()
-                setStroke(dp(2), 0xFF00C853.toInt())
+                setStroke(dp(2), 0xFF7C4DFF.toInt())
             }
         }
         painel.addView(TextView(this).apply {
@@ -237,7 +237,7 @@ class GameOverlayService : Service(), Choreographer.FrameCallback {
         tvPainelInfo = TextView(this).apply {
             text = "FPS: —\nTemp: —\nModo: ${modoAtual()}"
             textSize = 16f
-            setTextColor(0xFF00C853.toInt())
+            setTextColor(0xFFB388FF.toInt())
         }
         painel.addView(tvPainelInfo)
         tvPainelStatus = TextView(this).apply {
