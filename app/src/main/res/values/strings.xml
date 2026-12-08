@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Zach Performance</string>
+    <string name="title_dashboard">Painel do celular</string>
+    <string name="btn_refresh">Atualizar dados</string>
+    <string name="btn_benchmark">Testar desempenho</string>
+    <string name="title_agent">Agente de melhoria</string>
+    <string name="btn_shizuku_setup">Como ligar o Shizuku</string>
+    <string name="btn_apply">Aplicar</string>
+    <string name="unavailable">não disponível</string>
+</resources>
