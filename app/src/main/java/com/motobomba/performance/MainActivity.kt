@@ -1226,13 +1226,23 @@ class MainActivity : AppCompatActivity() {
         "com.activision.callofduty.shooter",
         "com.supercell.brawlstars", "com.supercell.clashroyale",
         "com.konami.efootballpes2021", "com.ea.gp.fifamobile",
-        "com.mojang.minecraftpe"
+        "com.mojang.minecraftpe",
+        "com.kiloo.subwaysurf", "com.kitka.stumbleguys",
+        "com.fingersoft.hillclimb", "com.king.candycrushsaga",
+        "com.tencent.ig", "com.gameloft.android.ANMP.GloftGGHM"
     )
 
     private fun listarJogos() {
         val lista = findViewById<LinearLayout>(R.id.gameList)
         lista.removeAllViews()
         Thread {
+            val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            val lancaveis = try {
+                packageManager.queryIntentActivities(launcherIntent, 0)
+                    .map { it.activityInfo.packageName }.toSet()
+            } catch (e: Exception) {
+                emptySet()
+            }
             val apps = try {
                 packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
             } catch (e: Exception) {
@@ -1240,7 +1250,10 @@ class MainActivity : AppCompatActivity() {
             }
             val jogos = apps.filter { app ->
                 (app.flags and ApplicationInfo.FLAG_IS_GAME) != 0 ||
-                    app.packageName in pacotesJogosConhecidos
+                    app.packageName in pacotesJogosConhecidos ||
+                    (app.packageName in lancaveis &&
+                        (app.category == ApplicationInfo.CATEGORY_GAME ||
+                            app.packageName.contains("game", ignoreCase = true)))
             }.sortedBy { packageManager.getApplicationLabel(it).toString() }
             runOnUiThread {
                 if (jogos.isEmpty()) {
