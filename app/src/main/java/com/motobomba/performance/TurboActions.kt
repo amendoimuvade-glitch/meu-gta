@@ -28,8 +28,14 @@ object TurboActions {
         if (!shizukuComPermissao()) return null
         return try {
             val proc = Shizuku.newProcess(arrayOf("sh", "-c", comando), null, null)
+            // Drena o stderr em paralelo: sem isto, um comando que escreva
+            // muito no stderr pode travar esperando o buffer esvaziar
+            // enquanto a thread principal espera a saída padrão (deadlock).
+            val drenoErro = Thread { try { proc.errorStream.bufferedReader().readText() } catch (e: Exception) { } }
+            drenoErro.start()
             val saida = proc.inputStream.bufferedReader().readText()
             proc.waitFor()
+            drenoErro.join()
             saida
         } catch (e: Exception) {
             null
@@ -89,10 +95,13 @@ object TurboActions {
         }
     }
 
-    /** Ajusta o brilho (0-255). Não faz nada sem WRITE_SETTINGS. */
-    fun definirBrilho(context: Context, valor: Int) {
-        if (!Settings.System.canWrite(context)) return
-        try {
+    /**
+     * Ajusta o brilho (0-255). Retorna true só se o brilho foi mudado de
+     * verdade; sem WRITE_SETTINGS retorna false e não finge que mudou.
+     */
+    fun definirBrilho(context: Context, valor: Int): Boolean {
+        if (!Settings.System.canWrite(context)) return false
+        return try {
             Settings.System.putInt(
                 context.contentResolver,
                 Settings.System.SCREEN_BRIGHTNESS_MODE,
@@ -103,7 +112,9 @@ object TurboActions {
                 Settings.System.SCREEN_BRIGHTNESS,
                 valor.coerceIn(10, 255)
             )
+            true
         } catch (e: Exception) {
+            false
         }
     }
 
@@ -112,29 +123,33 @@ object TurboActions {
      * exatamente o que foi feito (ou o que não deu para fazer).
      */
     fun aplicarModo(context: Context, modo: String, bloquearChamadas: Boolean): String {
+        val brilhoTxt = { rotulo: String, aplicado: Boolean ->
+            if (aplicado) "brilho $rotulo aplicado"
+            else "brilho não mudou (sem permissão p/ modificar configurações)"
+        }
         return when (modo) {
             "Turbo" -> {
                 val fechados = fecharAppsSegundoPlano(context, null)
                 val dnd = aplicarDnd(context, true, bloquearChamadas)
-                definirBrilho(context, 255)
+                val brilho = definirBrilho(context, 255)
                 val appsTxt = if (fechados < 0) "não fechei apps (Shizuku sem permissão)"
                 else "fechei $fechados app(s) em 2º plano"
                 val dndTxt = if (dnd) "Não Perturbe ligado" else "Não Perturbe indisponível (sem permissão)"
-                "Turbo: $appsTxt, $dndTxt, brilho alto (se permitido). CPU/GPU não alteradas — precisa de root."
+                "Turbo: $appsTxt, $dndTxt, ${brilhoTxt("alto", brilho)}. CPU/GPU não alteradas — precisa de root."
             }
             "Bateria" -> {
                 val fechados = fecharAppsSegundoPlano(context, null)
-                definirBrilho(context, 60)
+                val brilho = definirBrilho(context, 60)
                 val appsTxt = if (fechados < 0) "não fechei apps (Shizuku sem permissão)"
                 else "fechei $fechados app(s) em 2º plano"
-                "Bateria: $appsTxt, brilho baixo (se permitido)."
+                "Bateria: $appsTxt, ${brilhoTxt("baixo", brilho)}."
             }
             else -> {
                 val fechados = fecharAppsSegundoPlano(context, null)
-                definirBrilho(context, 160)
+                val brilho = definirBrilho(context, 160)
                 val appsTxt = if (fechados < 0) "não fechei apps (Shizuku sem permissão)"
                 else "fechei $fechados app(s) em 2º plano"
-                "Equilibrado: $appsTxt, brilho médio (se permitido)."
+                "Equilibrado: $appsTxt, ${brilhoTxt("médio", brilho)}."
             }
         }
     }
