@@ -39,8 +39,8 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
-    // Shizuku API oficial — versão mais recente no Maven Central (13.1.5, 2023-09-21).
+    // Shizuku API oficial — versão mais recente no Maven Central (12.1.0 — newProcess é público aqui; na 13.x ele virou privado).
     // O app Shizuku (servidor) é v13.6.0; a biblioteca cliente não teve versão mais nova.
-    implementation("dev.rikka.shizuku:api:13.1.5")
-    implementation("dev.rikka.shizuku:provider:13.1.5")
+    implementation("dev.rikka.shizuku:api:12.1.0")
+    implementation("dev.rikka.shizuku:provider:12.1.0")
 }
