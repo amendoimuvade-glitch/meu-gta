@@ -9,19 +9,31 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.os.StatFs
 import android.content.pm.ApplicationInfo
+import android.hardware.display.DisplayManager
 import android.provider.Settings
+import android.text.TextUtils
+import android.view.Display
+import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
+import android.widget.FrameLayout
+import android.widget.GridLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -55,6 +67,11 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_LAST_SCORE = "last_score"
         private const val KEY_DEBLOAT_REMOVIDOS = "debloat_removidos"
         private const val KEY_GFX_OVERRIDES = "gfx_api_overrides"
+        private const val KEY_TAXA_ORIG_MIN = "tela_orig_min_refresh"
+        private const val KEY_TAXA_ORIG_PEAK = "tela_orig_peak_refresh"
+        private const val KEY_DPI_ORIG = "tela_orig_dpi"
+        private const val DPI_MIN = 320
+        private const val DPI_MAX = 600
         private const val NA = "não disponível"
     }
 
@@ -110,6 +127,7 @@ class MainActivity : AppCompatActivity() {
     private val permissionListener =
         Shizuku.OnRequestPermissionResultListener { _, grantResult ->
             val granted = grantResult == PackageManager.PERMISSION_GRANTED
+            if (granted) pedidoAutoFeito = false
             Toast.makeText(
                 this,
                 if (granted) "Permissão do Shizuku concedida!" else "Permissão do Shizuku negada.",
@@ -119,7 +137,23 @@ class MainActivity : AppCompatActivity() {
         }
 
     private val binderListener = Shizuku.OnBinderReceivedListener { updateShizukuStatus() }
-    private val binderDeadListener = Shizuku.OnBinderDeadListener { updateShizukuStatus() }
+    private val binderDeadListener = Shizuku.OnBinderDeadListener {
+        pedidoAutoFeito = false
+        updateShizukuStatus()
+    }
+
+    // Reconexão automática ("Dog Mode"): verificação leve a cada ~30 s, SÓ
+    // enquanto o app está aberto. Sem WorkManager (sem dependência no app) e
+    // sem serviço em primeiro plano — o Handler é parado no onPause.
+    private val reconnectHandler = Handler(Looper.getMainLooper())
+    private var ultimoEstadoShizuku: ShizukuReconnect.Estado? = null
+    private var pedidoAutoFeito = false
+    private val verificarShizukuRunnable = object : Runnable {
+        override fun run() {
+            verificarShizukuAgora()
+            reconnectHandler.postDelayed(this, ShizukuReconnect.INTERVALO_MS)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -132,6 +166,20 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<Button>(R.id.btnShizuku).setOnClickListener { pedirPermissaoShizuku() }
         findViewById<Button>(R.id.btnShizukuHelp).setOnClickListener { mostrarAjudaShizuku() }
+        findViewById<Button>(R.id.btnShizukuReconectar).setOnClickListener { tentarReconectarManual() }
+        findViewById<Button>(R.id.btnAbrirShizuku).setOnClickListener { abrirAppShizuku() }
+        findViewById<Switch>(R.id.swReconexaoAuto).apply {
+            isChecked = ShizukuReconnect.autoLigada(prefs)
+            setOnCheckedChangeListener { _, ligada ->
+                ShizukuReconnect.setAuto(prefs, ligada)
+                if (ligada) {
+                    pedidoAutoFeito = false
+                    verificarShizukuAgora()
+                } else {
+                    updateShizukuStatus()
+                }
+            }
+        }
         findViewById<Button>(R.id.btnRefresh).setOnClickListener { refreshData() }
         findViewById<Button>(R.id.btnBenchmark).setOnClickListener { runBenchmark() }
         findViewById<Button>(R.id.btnPesquisarAgente).setOnClickListener { pesquisarMelhorias() }
@@ -144,6 +192,8 @@ class MainActivity : AppCompatActivity() {
         montarPermissoes()
         montarGameTurbo()
         montarDeixarLiso()
+        montarTela()
+        montarNavegacaoVoid()
         listarJogos()
     }
 
@@ -152,10 +202,17 @@ class MainActivity : AppCompatActivity() {
         montarPermissoes()
         atualizarModoAtivo()
         updateShizukuStatus()
+        reconnectHandler.post(verificarShizukuRunnable)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        reconnectHandler.removeCallbacks(verificarShizukuRunnable)
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        reconnectHandler.removeCallbacks(verificarShizukuRunnable)
         Shizuku.removeRequestPermissionResultListener(permissionListener)
         Shizuku.removeBinderReceivedListener(binderListener)
         Shizuku.removeBinderDeadListener(binderDeadListener)
@@ -178,6 +235,11 @@ class MainActivity : AppCompatActivity() {
     private fun updateShizukuStatus() {
         val tv = findViewById<TextView>(R.id.tvShizukuStatus)
         val btn = findViewById<Button>(R.id.btnShizuku)
+        val tvReconnect = findViewById<TextView>(R.id.tvShizukuReconnect)
+        val btnAbrir = findViewById<Button>(R.id.btnAbrirShizuku)
+        val estado = ShizukuReconnect.estado(this)
+        if (estado == ShizukuReconnect.Estado.OK) pedidoAutoFeito = false
+        val auto = ShizukuReconnect.autoLigada(prefs)
         runOnUiThread {
             when {
                 !shizukuDisponivel() -> {
@@ -189,8 +251,8 @@ class MainActivity : AppCompatActivity() {
                     val uid = try { Shizuku.getUid() } catch (e: Exception) { -1 }
                     val quem = when (uid) {
                         0 -> "root"
-                        2000 -> "ADB (shell)"
-                        else -> "uid $uid"
+                        2000 -> "ADB"
+                        else -> "sistema"
                     }
                     tv.text = "Shizuku: ligado e com permissão ($quem).\n" +
                         "Usado só para ler dados do celular e aplicar melhorias que você aprovar."
@@ -202,6 +264,69 @@ class MainActivity : AppCompatActivity() {
                     btn.text = "Pedir permissão do Shizuku"
                 }
             }
+            // Aviso NA TELA (não toast perdido) + o que o app pode ou não fazer.
+            tvReconnect.text = when (estado) {
+                ShizukuReconnect.Estado.OK ->
+                    if (auto) "Reconexão automática: ligada — Shizuku OK. Se cair, o app tenta voltar sozinho."
+                    else "Reconexão automática: desligada — Shizuku OK no momento."
+                ShizukuReconnect.Estado.SEM_PERMISSAO ->
+                    if (auto) "Shizuku perdeu a permissão. Tentando reconectar sozinho… se o pedido não aparecer, toque em “Tentar reconectar agora”."
+                    else "Shizuku perdeu a permissão. Ligue a reconexão automática ou toque em “Tentar reconectar agora”."
+                ShizukuReconnect.Estado.SERVIDOR_PARADO ->
+                    "O Shizuku parou (acontece ao reiniciar o celular). O app NÃO consegue ligar o Shizuku sozinho sem PC ou root. Abra o app Shizuku, toque em “Iniciar” (depuração sem fio) e depois toque em “Tentar reconectar agora”."
+                ShizukuReconnect.Estado.APP_NAO_INSTALADO ->
+                    "Shizuku não instalado. Toque em “Como ligar o Shizuku” para instalar."
+                ShizukuReconnect.Estado.NEGADA_PARA_SEMPRE ->
+                    "Permissão negada e marcada para não perguntar de novo. Abra o app Shizuku e libere o Zach Performance lá — o app não pode pedir de novo sozinho."
+            }
+            btnAbrir.visibility =
+                if (estado == ShizukuReconnect.Estado.SERVIDOR_PARADO ||
+                    estado == ShizukuReconnect.Estado.NEGADA_PARA_SEMPRE
+                ) View.VISIBLE else View.GONE
+        }
+    }
+
+    /** Uma verificação do "Dog Mode": atualiza a tela e, se a reconexão automática
+     * estiver ligada e só a permissão tiver caído, pede a permissão de novo —
+     * uma única vez por queda (pedidoAutoFeito), para não abrir o diálogo a
+     * cada 30 s. Servidor parado NÃO dá para religar sozinho: só avisa na tela. */
+    private fun verificarShizukuAgora() {
+        val estado = ShizukuReconnect.estado(this)
+        val mudou = estado != ultimoEstadoShizuku
+        ultimoEstadoShizuku = estado
+        if (estado == ShizukuReconnect.Estado.OK) pedidoAutoFeito = false
+        if (ShizukuReconnect.autoLigada(prefs) &&
+            estado == ShizukuReconnect.Estado.SEM_PERMISSAO && !pedidoAutoFeito
+        ) {
+            pedidoAutoFeito = true
+            ShizukuReconnect.tentarReconectar(this)
+        }
+        if (mudou) updateShizukuStatus()
+    }
+
+    /** Botão "Tentar reconectar agora": re-checa na hora; se for só permissão,
+     * envia o pedido; se o servidor estiver parado, abre a ajuda com os passos. */
+    private fun tentarReconectarManual() {
+        if (ShizukuReconnect.tentarReconectar(this)) {
+            updateShizukuStatus()
+        } else {
+            updateShizukuStatus()
+            if (ShizukuReconnect.estado(this) == ShizukuReconnect.Estado.SERVIDOR_PARADO ||
+                ShizukuReconnect.estado(this) == ShizukuReconnect.Estado.APP_NAO_INSTALADO
+            ) {
+                mostrarAjudaShizuku()
+            }
+        }
+    }
+
+    /** Abre o app Shizuku para o usuário tocar em "Iniciar"; se não estiver
+     * instalado, abre a página de download oficial. */
+    private fun abrirAppShizuku() {
+        val intent = packageManager.getLaunchIntentForPackage(ShizukuReconnect.PACOTE_SHIZUKU)
+        if (intent != null) {
+            startActivity(intent)
+        } else {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/download/")))
         }
     }
 
@@ -233,9 +358,10 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle("Como ligar o Shizuku")
             .setMessage(
+                "O Shizuku é um app ajudante: ele deixa o Zach usar comandos do sistema sem precisar de root.\n\n" +
                 "1) Instale o Shizuku (baixe em shizuku.rikka.app/download ou na Play Store).\n" +
                     "2) Abra o Shizuku e toque em “Iniciar”.\n" +
-                    "3) Neste aparelho (Android 11 ou mais novo) use “Depuração sem fio”: ative a Depuração sem fio nas Opções do desenvolvedor, pareie com o código, e o Shizuku liga sozinho — sem PC.\n" +
+                    "3) Use “Depuração sem fio” (funciona no Android 11 ou mais novo): ative a Depuração sem fio nas Opções do desenvolvedor, pareie com o código, e o Shizuku liga sozinho — sem PC.\n" +
                     "4) Volte aqui e toque em “Pedir permissão do Shizuku”.\n\n" +
                     "Sem o Shizuku o app mostra só os dados básicos e não consegue aplicar as melhorias."
             )
@@ -347,7 +473,7 @@ class MainActivity : AppCompatActivity() {
             estadoArmazenamentoLivreGb = lerArmazenamentoLivreGb()
             val d = dispositivo
             val bateriaTxt = if (d.bateriaMah != null) "${d.bateriaMah} mAh" else NA
-            val detalhes = "Android ${d.androidVersao} (API ${d.api}) • SoC: ${d.soc} • " +
+            val detalhes = "Android ${d.androidVersao} • Processador: ${d.soc} • " +
                 "GPU: ${d.gpu ?: NA} • RAM total: ${"%.1f".format(d.ramTotalGb)} GB • " +
                 "Armazenamento total: ${"%.0f".format(d.armazenamentoTotalGb)} GB • " +
                 "Tela: ${d.tela} • Bateria: $bateriaTxt"
@@ -374,8 +500,8 @@ class MainActivity : AppCompatActivity() {
             val saude = when (intent?.getIntExtra(BatteryManager.EXTRA_HEALTH, BatteryManager.BATTERY_HEALTH_UNKNOWN) ?: BatteryManager.BATTERY_HEALTH_UNKNOWN) {
                 BatteryManager.BATTERY_HEALTH_GOOD -> "boa"
                 BatteryManager.BATTERY_HEALTH_OVERHEAT -> "superaquecida"
-                BatteryManager.BATTERY_HEALTH_DEAD -> "morta"
-                BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> "sobretensão"
+                BatteryManager.BATTERY_HEALTH_DEAD -> "desgastada"
+                BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> "tensão alta"
                 BatteryManager.BATTERY_HEALTH_COLD -> "fria"
                 else -> NA
             }
@@ -458,7 +584,6 @@ class MainActivity : AppCompatActivity() {
             val dir = File("/sys/class/thermal")
             val zonas = dir.listFiles { f -> f.name.startsWith("thermal_zone") } ?: return NA
             var melhor: Double? = null
-            var melhorNome = ""
             for (zona in zonas) {
                 try {
                     val tipo = File(zona, "type").readText().trim()
@@ -469,7 +594,6 @@ class MainActivity : AppCompatActivity() {
                         if (melhor == null || tipo.contains("cpu", true) || tipo.contains("battery", true)) {
                             if (melhor == null || celsius > melhor!!) {
                                 melhor = celsius
-                                melhorNome = tipo
                             }
                         }
                     }
@@ -477,7 +601,7 @@ class MainActivity : AppCompatActivity() {
                     // zona ilegível, pula
                 }
             }
-            if (melhor != null) "${"%.1f".format(melhor)}°C ($melhorNome)" else NA
+            if (melhor != null) "${"%.1f".format(melhor)}°C" else NA
         } catch (e: Exception) {
             NA
         }
@@ -609,7 +733,7 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 progress.visibility = View.GONE
                 btn.isEnabled = true
-                tv.text = "Pontuação: $score  ($operacoes rodadas em ${duracaoMs}ms, $primos primos até 50.000 por rodada)"
+                tv.text = "Pontuação: $score  (teste só de CPU: $operacoes voltas em ${duracaoMs}ms, contando primos até 50.000. Não é o AnTuTu e não mede o FPS dos jogos.)"
                 mostrarPlacares()
                 Toast.makeText(this, "Teste concluído: $score pontos", Toast.LENGTH_LONG).show()
             }
@@ -621,12 +745,12 @@ class MainActivity : AppCompatActivity() {
         val ultimo = prefs.getInt(KEY_LAST_SCORE, 0)
         val tv = findViewById<TextView>(R.id.tvScores)
         if (primeiro == 0) {
-            tv.text = "Antes: —    Depois: —    Melhora: —\nFaça um teste ANTES de aplicar melhorias, depois faça outro DEPOIS."
+            tv.text = "Antes: —    Depois: —    Diferença: —\nFaça um teste ANTES de aplicar melhorias, depois faça outro DEPOIS. A pontuação pode mudar se o celular esquentar — não é uma nota oficial."
             return
         }
         val melhora = if (primeiro > 0) (ultimo - primeiro) * 100.0 / primeiro else 0.0
         val sinal = if (melhora >= 0) "+" else ""
-        tv.text = "Antes: $primeiro    Depois: $ultimo    Melhora: $sinal${"%.1f".format(melhora)}%"
+        tv.text = "Antes: $primeiro    Depois: $ultimo    Diferença: $sinal${"%.1f".format(melhora)}%"
     }
 
     // ---------------- Agente de melhoria (pesquisa REAL na internet) ----------------
@@ -795,14 +919,14 @@ class MainActivity : AppCompatActivity() {
                         status.text = "Pesquisei na internet e não veio nenhum resultado (busca vazia ou bloqueada). Não vou mostrar uma lista fixa como se tivesse pesquisado."
                         mostrarSugestoesOffline(lista)
                     } else {
-                        status.text = "Pesquisa feita agora para ${dispositivo.nomePesquisa} — ${resultados.size} resultados da internet, com as fontes. Toque em “Aplicar” só depois de confirmar; nada é aplicado sem você deixar."
+                        status.text = "Pesquisa feita agora para ${dispositivo.nomePesquisa} — ${resultados.size} resultados da internet, com as fontes. Toque em “Aplicar” num resultado para ver o que ele faz antes de confirmar; nada é aplicado sem você deixar."
                         for (r in resultados.values) lista.addView(cardResultado(r))
                     }
                 }
             } catch (e: Exception) {
                 runOnUiThread {
                     btn.isEnabled = true
-                    status.text = "Não consegui pesquisar na internet agora (${e.message ?: "sem conexão"}). Não vou mostrar uma lista fixa como se tivesse pesquisado."
+                    status.text = "Não consegui pesquisar na internet agora (sem conexão ou busca bloqueada). Não vou mostrar uma lista fixa como se tivesse pesquisado."
                     mostrarSugestoesOffline(lista)
                 }
             }
@@ -882,13 +1006,13 @@ class MainActivity : AppCompatActivity() {
                 Acao(null) {
                     val intent = packageManager.getLaunchIntentForPackage("org.samo_lego.canta")
                     if (intent != null) startActivity(intent)
-                    else Toast.makeText(this, "Canta não instalado. Instale o Canta para debloat seguro.", Toast.LENGTH_LONG).show()
+                    else Toast.makeText(this, "O app Canta não está instalado. Instale o Canta para remover apps de fábrica com segurança.", Toast.LENGTH_LONG).show()
                 }
             texto.contains("esfriar") || texto.contains("temperatura") || texto.contains("aquecendo") || texto.contains("esquentando") ->
                 Acao(null) {
                     AlertDialog.Builder(this)
                         .setTitle("Esfriar o celular")
-                        .setMessage("Tire a capinha, feche os apps, deixe o celular esfriar 5 minutos antes de jogar e não jogue carregando. O aparelho reduz a velocidade sozinho quando esquenta (throttling).")
+                        .setMessage("Tire a capinha, feche os apps, deixe o celular esfriar 5 minutos antes de jogar e não jogue carregando. O aparelho reduz a velocidade sozinho quando esquenta.")
                         .setPositiveButton("Entendi", null)
                         .show()
                 }
@@ -905,9 +1029,9 @@ class MainActivity : AppCompatActivity() {
         }
         lista.addView(cabecalho)
         val basicas = listOf(
-            Triple("Limpar cache do sistema", "Libera espaço. Comando via Shizuku: pm trim-caches 1G.", Acao("pm trim-caches 1073741824", null)),
-            Triple("Fechar apps pesados em 2º plano", "Força a parada de apps pesados instalados (Facebook, TikTok, etc.).", Acao("FORCE_STOP_APPS", null)),
-            Triple("Abrir configurações de bateria", "Deixe o jogo sem restrição de bateria. Manual.", Acao(null) { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) })
+            Triple("Limpar cache do sistema", "Libera espaço limpando o cache do sistema.", Acao("pm trim-caches 1073741824", null)),
+            Triple("Fechar apps pesados em 2º plano", "Fecha apps pesados abertos em 2º plano (Facebook, TikTok, etc.).", Acao("FORCE_STOP_APPS", null)),
+            Triple("Abrir configurações de bateria", "Abra as configurações para deixar o jogo sem restrição de bateria. Você faz isso na tela que abrir.", Acao(null) { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) })
         )
         for ((titulo, desc, acao) in basicas) {
             val card = LinearLayout(this).apply {
@@ -999,11 +1123,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Executa um comando shell. Com Shizuku + permissão, roda como shell (uid 2000).
-     * Sem Shizuku, tenta o shell normal do app (quase sempre sem permissão) e
-     * devolve o erro real — nunca finge sucesso.
+     * Executa um comando shell e devolve (código de saída, stdout, stderr).
+     * Com Shizuku + permissão, roda como shell (uid 2000). Sem Shizuku,
+     * tenta o shell normal do app (quase sempre sem permissão) e devolve o
+     * erro real — nunca finge sucesso.
      */
-    private fun executarShell(comando: String): String {
+    private fun executarShellBruto(comando: String): Triple<Int, String, String> {
         return try {
             val process: Process = if (shizukuComPermissao()) {
                 @Suppress("DEPRECATION")
@@ -1014,11 +1139,29 @@ class MainActivity : AppCompatActivity() {
             val out = process.inputStream.bufferedReader().readText()
             val err = process.errorStream.bufferedReader().readText()
             val codigo = process.waitFor()
-            if (codigo == 0) "Aplicado. Saída: ${out.ifBlank { "(sem saída)" }}"
-            else "Não funcionou (código $codigo). Erro: ${(err.ifBlank { out }).ifBlank { "sem permissão para este comando" }}"
+            Triple(codigo, out, err)
         } catch (e: Exception) {
-            "Não consegui executar: ${e.message}"
+            Triple(-1, "", e.message ?: "não consegui executar")
         }
+    }
+
+    /**
+     * Executa um comando shell. Com Shizuku + permissão, roda como shell (uid 2000).
+     * Sem Shizuku, tenta o shell normal do app (quase sempre sem permissão) e
+     * devolve o erro real — nunca finge sucesso.
+     */
+    private fun executarShell(comando: String): String {
+        val (codigo, out, err) = executarShellBruto(comando)
+        if (codigo == -1) return "Não consegui executar: $err"
+        return if (codigo == 0) "Aplicado. Saída: ${out.ifBlank { "(sem saída)" }}"
+        else "Não funcionou (código $codigo). Erro: ${(err.ifBlank { out }).ifBlank { "sem permissão para este comando" }}"
+    }
+
+    /** stdout aparado de um comando, ou null se falhou, veio vazio ou veio "null". */
+    private fun lerShell(comando: String): String? {
+        val (codigo, out, _) = executarShellBruto(comando)
+        if (codigo != 0) return null
+        return out.trim().takeIf { it.isNotEmpty() && it != "null" }
     }
 
     // ---------------- Central de permissões ----------------
@@ -1157,7 +1300,7 @@ class MainActivity : AppCompatActivity() {
                 else NotificationManager.INTERRUPTION_FILTER_PRIORITY
             )
         } catch (e: Exception) {
-            Toast.makeText(this, "Não consegui mudar o Não Perturbe: ${e.message}", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Não consegui mudar o Não Perturbe. Tente de novo.", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -1179,20 +1322,20 @@ class MainActivity : AppCompatActivity() {
                 fecharAppsSegundoPlano(null)
                 if (dndConcedido()) aplicarDnd(true, findViewById<CheckBox>(R.id.cbBloquearChamadas).isChecked)
                 definirBrilho(255)
-                status.text = "Modo Turbo aplicado: apps em 2º plano fechados, Não Perturbe ligado (se permitido), brilho alto (se permitido). CPU/GPU não foram alteradas — isso precisa de root."
+                status.text = "Modo Turbo: tentei fechar os apps em 2º plano, ligar o Não Perturbe e deixar o brilho alto. Veja no status do Game Turbo o que deu para fazer. A velocidade do celular não muda — isso precisa de root."
             }
             "Bateria" -> {
                 fecharAppsSegundoPlano(null)
                 definirBrilho(60)
-                status.text = "Modo Bateria aplicado: 2º plano fechado e brilho baixo (se permitido). Para economizar mais, feche o jogo quando não estiver jogando."
+                status.text = "Modo Bateria: tentei fechar os apps em 2º plano e deixar o brilho baixo. Veja no status do Game Turbo o que deu para fazer. Para economizar mais, feche o jogo quando não estiver jogando."
             }
             else -> {
                 fecharAppsSegundoPlano(null)
                 definirBrilho(160)
-                status.text = "Modo Equilibrado aplicado: só os apps mais pesados foram fechados, brilho médio (se permitido)."
+                status.text = "Modo Equilibrado: tentei fechar os apps em 2º plano e deixar o brilho médio. Veja no status do Game Turbo o que deu para fazer."
             }
         }
-        Toast.makeText(this, "Otimização ($modo) aplicada.", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Modo $modo escolhido — veja acima o que deu para fazer.", Toast.LENGTH_SHORT).show()
     }
 
     /**
@@ -1226,7 +1369,7 @@ class MainActivity : AppCompatActivity() {
             val comando = alvos.joinToString(" ; ") { "am force-stop $it" }
             val saida = executarShell(comando)
             runOnUiThread {
-                status.text = "Fechei ${alvos.size} app(s) em 2º plano. $saida"
+                status.text = "Tentei fechar ${alvos.size} app(s) em 2º plano. $saida"
             }
         }.start()
     }
@@ -1253,9 +1396,20 @@ class MainActivity : AppCompatActivity() {
         }
         try {
             startForegroundService(Intent(this, GameOverlayService::class.java))
-            overlayLigado = true
-            status.text = "Bolinha flutuante: LIGADA — procure o círculo verde com “Z” na tela, por cima de qualquer jogo. Arraste para mover, toque para abrir o painel do Game Turbo (FPS, temperatura, modos, fechar apps, Não Perturbe)."
-            btn.text = "Desligar bolinha flutuante do Game Turbo"
+            // Não marca "ligada" como certo aqui: o serviço pode morrer na
+            // largada. Confere depois de 1 s e desfaz a tela se a bolinha
+            // não subiu de verdade.
+            status.text = "Ligando a bolinha flutuante…"
+            Handler(Looper.getMainLooper()).postDelayed({
+                if (GameOverlayService.estaRodando) {
+                    overlayLigado = true
+                    status.text = "Bolinha flutuante: LIGADA — procure o círculo roxo com “Z” na tela, por cima de qualquer jogo. Arraste para mover, toque para abrir o painel do Game Turbo (FPS da tela, temperatura, modos, fechar apps, Não Perturbe)."
+                    btn.text = "Desligar bolinha flutuante do Game Turbo"
+                } else {
+                    status.text = "Não consegui ligar a bolinha: o serviço não subiu. Verifique a permissão “Mostrar por cima de outros apps” na Central de permissões e tente de novo."
+                    Toast.makeText(this, "Bolinha não ligou. Conceda a permissão de overlay e tente de novo.", Toast.LENGTH_LONG).show()
+                }
+            }, 1000)
         } catch (e: Exception) {
             status.text = "Não consegui ligar a bolinha: ${e.message}"
         }
@@ -1274,7 +1428,7 @@ class MainActivity : AppCompatActivity() {
         try {
             capturaLauncher.launch(screenRecorder.intentCaptura())
         } catch (e: Exception) {
-            status.text = "Gravação ainda não disponível nesta versão: ${e.message}"
+            status.text = "Não consegui preparar a gravação. Tente de novo."
         }
     }
 
@@ -1293,9 +1447,25 @@ class MainActivity : AppCompatActivity() {
         "com.tencent.ig", "com.gameloft.android.ANMP.GloftGGHM"
     )
 
+    /** Jogo pronto para a grade: ícone carregado em 2º plano (null = placeholder com a inicial). */
+    private data class JogoNaGrade(
+        val pkg: String,
+        val nome: String,
+        val modo: String,
+        val icone: Drawable?
+    )
+
+    /**
+     * Grade de jogos (2 colunas, como previsto no comentário do layout):
+     * cada célula tem o ícone do app, o nome e o modo salvo
+     * (Equilibrado/Bateria/Turbo). Tocar abre o diálogo de configurações
+     * daquele jogo (mostrarConfigJogo, com a escolha de API gráfica).
+     * O ícone é carregado em 2º plano; se falhar, a célula usa um círculo
+     * roxo com a inicial do nome — nunca crasha por falta de ícone.
+     */
     private fun listarJogos() {
-        val lista = findViewById<LinearLayout>(R.id.gameList)
-        lista.removeAllViews()
+        val grade = findViewById<GridLayout>(R.id.gameList)
+        grade.removeAllViews()
         Thread {
             val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
             val lancaveis = try {
@@ -1315,28 +1485,106 @@ class MainActivity : AppCompatActivity() {
                     (app.packageName in lancaveis &&
                         (app.category == ApplicationInfo.CATEGORY_GAME ||
                             app.packageName.contains("game", ignoreCase = true)))
-            }.sortedBy { packageManager.getApplicationLabel(it).toString() }
+            }.map { app ->
+                val nome = try {
+                    packageManager.getApplicationLabel(app).toString()
+                } catch (e: Exception) {
+                    app.packageName
+                }
+                val icone = try {
+                    packageManager.getApplicationIcon(app.packageName)
+                } catch (e: Exception) {
+                    null
+                }
+                val modo = prefs.getString("modo_${app.packageName}", modoAtual()) ?: modoAtual()
+                JogoNaGrade(app.packageName, nome, modo, icone)
+            }.sortedBy { it.nome }
             runOnUiThread {
                 if (jogos.isEmpty()) {
-                    lista.addView(TextView(this).apply {
+                    grade.addView(TextView(this).apply {
                         text = "Nenhum jogo detectado neste aparelho."
                         textSize = 15f
-                        setTextColor(0xFFCCCCCC.toInt())
+                        setTextColor(getColor(R.color.void_text_secondary))
+                        layoutParams = GridLayout.LayoutParams().apply {
+                            columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 2)
+                            setMargins(dp(4), dp(8), dp(4), dp(8))
+                        }
                     })
                     return@runOnUiThread
                 }
-                for (app in jogos) {
-                    val nome = packageManager.getApplicationLabel(app).toString()
-                    val modoJogo = prefs.getString("modo_${app.packageName}", modoAtual()) ?: modoAtual()
-                    lista.addView(Button(this).apply {
-                        text = "$nome  •  modo: $modoJogo"
-                        textSize = 16f
-                        setOnClickListener { mostrarConfigJogo(app.packageName, nome) }
-                    })
+                for (jogo in jogos) {
+                    grade.addView(montarCelulaJogo(jogo))
                 }
             }
         }.start()
     }
+
+    /** Uma célula da grade de jogos: ícone (ou inicial), nome e modo salvo. */
+    private fun montarCelulaJogo(jogo: JogoNaGrade): LinearLayout {
+        val celula = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setBackgroundResource(R.drawable.card_background)
+            setPadding(dp(8), dp(12), dp(8), dp(12))
+            isClickable = true
+            isFocusable = true
+            layoutParams = GridLayout.LayoutParams().apply {
+                width = 0
+                height = GridLayout.LayoutParams.WRAP_CONTENT
+                columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                setMargins(dp(4), dp(4), dp(4), dp(4))
+            }
+            setOnClickListener { mostrarConfigJogo(jogo.pkg, jogo.nome) }
+        }
+        // Ícone 64dp; sem ícone, círculo roxo com a inicial do nome.
+        val areaIcone = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(64), dp(64))
+        }
+        if (jogo.icone != null) {
+            areaIcone.addView(ImageView(this).apply {
+                setImageDrawable(jogo.icone)
+                layoutParams = FrameLayout.LayoutParams(dp(64), dp(64))
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                contentDescription = "Ícone de ${jogo.nome}"
+            })
+        } else {
+            areaIcone.addView(TextView(this).apply {
+                text = jogo.nome.firstOrNull()?.uppercase() ?: "?"
+                textSize = 24f
+                setTextColor(getColor(R.color.void_text))
+                gravity = Gravity.CENTER
+                setBackgroundResource(R.drawable.ic_placeholder_circle)
+                layoutParams = FrameLayout.LayoutParams(dp(64), dp(64))
+            })
+        }
+        celula.addView(areaIcone)
+        celula.addView(TextView(this).apply {
+            text = jogo.nome
+            textSize = 13f
+            setTextColor(getColor(R.color.void_text))
+            gravity = Gravity.CENTER
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+        })
+        celula.addView(TextView(this).apply {
+            text = "modo: ${jogo.modo}"
+            textSize = 12f
+            setTextColor(getColor(R.color.void_purple_light))
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(2) }
+        })
+        return celula
+    }
+
+    private fun dp(valor: Int): Int =
+        (valor * resources.displayMetrics.density).roundToInt()
 
     private fun ultimoUsoJogo(pkg: String): String {
         if (!Permissions.usoStatsConcedido(this)) {
@@ -1364,11 +1612,12 @@ class MainActivity : AppCompatActivity() {
         val modoAtualJogo = prefs.getString("modo_$pkg", modoAtual()) ?: modoAtual()
         val indiceAtual = modos.indexOf(modoAtualJogo).coerceAtLeast(0)
         var escolha = indiceAtual
-        val analise = "Pacote: $pkg\nÚltimo uso: ${ultimoUsoJogo(pkg)}\n" +
-            "Aparelho detectado: ${dispositivo.nomePesquisa} (${dispositivo.soc}, " +
+        val analise = "Código do app: $pkg\nÚltimo uso: ${ultimoUsoJogo(pkg)}\n" +
+            "Aparelho detectado: ${dispositivo.nomePesquisa} (processador ${dispositivo.soc}, " +
             "${"%.1f".format(dispositivo.ramTotalGb)} GB RAM)\n" +
             "Análise: este aparelho tem ${"%.1f".format(dispositivo.ramTotalGb)} GB de RAM — " +
-            "feche apps em 2º plano antes de jogar e prefira o modo Turbo para jogos pesados."
+            "feche apps em 2º plano antes de jogar. O modo Turbo fecha os apps e silencia notificações, mas não deixa o jogo mais rápido.\n" +
+            "Obs.: taxa de atualização e DPI são ajustes GLOBAIS do Android (não dá por jogo sem root); mude na seção “Tela: taxa de atualização e DPI”."
         AlertDialog.Builder(this)
             .setTitle(nome)
             .setMessage(analise)
@@ -1384,14 +1633,14 @@ class MainActivity : AppCompatActivity() {
                 BlockerService.bloqueioAtivo = findViewById<CheckBox>(R.id.cbBloquearNotificacoes).isChecked
                 val intent = packageManager.getLaunchIntentForPackage(pkg)
                 if (intent != null) {
-                    Toast.makeText(this, "Modo $modo aplicado para $nome. Abrindo o jogo…", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Modo $modo salvo para $nome. Abrindo o jogo…", Toast.LENGTH_LONG).show()
                     startActivity(intent)
                 } else {
                     Toast.makeText(this, "Modo $modo salvo, mas não consegui abrir o jogo.", Toast.LENGTH_LONG).show()
                 }
                 listarJogos()
             }
-            .setNeutralButton("API gráfica…") { _, _ -> mostrarApiGrafica(pkg, nome) }
+            .setNeutralButton("Gráficos…") { _, _ -> mostrarApiGrafica(pkg, nome) }
             .setNegativeButton("Fechar", null)
             .show()
     }
@@ -1418,7 +1667,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnAnimNormal).setOnClickListener { setAnimacoes("1", "normais (1x)") }
         findViewById<Button>(R.id.btnLimparCacheTodos).setOnClickListener { limparCacheTodos() }
         findViewById<Button>(R.id.btnRendererVulkan).setOnClickListener {
-            aplicarRenderizador("setprop debug.hwui.renderer skiavk", "Vulkan (skiavk)")
+            aplicarRenderizador("setprop debug.hwui.renderer skiavk", "Vulkan")
         }
         findViewById<Button>(R.id.btnRendererPadrao).setOnClickListener {
             aplicarRenderizador("setprop debug.hwui.renderer \"\"", "padrão do sistema")
@@ -1428,6 +1677,57 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnRestaurarRemovidos).setOnClickListener { restaurarRemovidos() }
     }
 
+
+    // ---------------- Design VOID (navegação + Saiba mais) ----------------
+    // Liga os elementos visuais do layout "VOID fiel": o botão grande fixo
+    // "DEIXAR LISO AGORA", os "Saiba mais" expansíveis e a barra inferior
+    // (Início/Jogo/Sistema/Módulos) que rola até a seção correspondente.
+    private fun montarNavegacaoVoid() {
+        findViewById<Button>(R.id.btnAcaoRapida).setOnClickListener { deixarLisoAgora() }
+        ligarSaibaMais(R.id.tvSaibaMaisShizuku, R.id.tvShizukuDetalhe)
+        ligarSaibaMais(R.id.tvSaibaMaisAgente, R.id.tvAgenteDetalhe)
+        ligarSaibaMais(R.id.tvSaibaMaisTurbo, R.id.tvTurboDetalhe)
+        ligarSaibaMais(R.id.tvSaibaMaisPermissoes, R.id.tvPermissoesDetalhe)
+        ligarSaibaMais(R.id.tvSaibaMaisLiso, R.id.tvLisoDetalhe)
+        ligarSaibaMais(R.id.tvSaibaMaisDebloat, R.id.tvDebloatDetalhe)
+        val scroll = findViewById<ScrollView>(R.id.scrollPrincipal)
+        val navs = listOf(
+            R.id.navInicio to null as Int?,
+            R.id.navJogo to R.id.tvSecaoJogo,
+            R.id.navSistema to R.id.tvSecaoSistema,
+            R.id.navModulos to R.id.tvSecaoModulos
+        )
+        for ((navId, alvoId) in navs) {
+            findViewById<TextView>(navId).setOnClickListener {
+                for ((outroId, _) in navs) {
+                    findViewById<TextView>(outroId).setTextColor(0xFF8888A0.toInt())
+                }
+                findViewById<TextView>(navId).setTextColor(0xFFB388FF.toInt())
+                scroll.post {
+                    if (alvoId == null) scroll.smoothScrollTo(0, 0)
+                    else {
+                        val alvo = findViewById<View>(alvoId)
+                        scroll.smoothScrollTo(0, alvo.top)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun ligarSaibaMais(rotuloId: Int, detalheId: Int) {
+        val rotulo = findViewById<TextView>(rotuloId)
+        val detalhe = findViewById<TextView>(detalheId)
+        rotulo.setOnClickListener {
+            if (detalhe.visibility == View.VISIBLE) {
+                detalhe.visibility = View.GONE
+                rotulo.text = rotulo.text.toString().replace("▴", "▾")
+            } else {
+                detalhe.visibility = View.VISIBLE
+                rotulo.text = rotulo.text.toString().replace("▾", "▴")
+            }
+        }
+    }
+
     private fun deixarLisoAgora() {
         if (!shizukuComPermissao()) {
             Toast.makeText(this, "Deixar liso precisa do Shizuku com permissão. Conceda na seção Shizuku.", Toast.LENGTH_LONG).show()
@@ -1435,7 +1735,7 @@ class MainActivity : AppCompatActivity() {
         }
         AlertDialog.Builder(this)
             .setTitle("Deixar liso agora")
-            .setMessage("Vou aplicar, com o Shizuku:\n• Animações do sistema em 0.5x (interface mais rápida)\n• Limpar cache do sistema (pm trim-caches 1G)\n• Fechar apps em 2º plano\n\nNada aqui precisa de root e tudo é reversível (as animações voltam com o botão \"Animações normais\").")
+            .setMessage("Vou aplicar, com o Shizuku:\n• Animações da tela em 0.5x (a interface fica mais rápida — não deixa o jogo mais rápido)\n• Limpar o cache do sistema\n• Fechar apps em 2º plano\n\nNada aqui precisa de root e tudo é reversível (as animações voltam com o botão \"Animações normais\").")
             .setPositiveButton("Aplicar") { _, _ -> executarDeixarLiso() }
             .setNegativeButton("Cancelar", null)
             .show()
@@ -1449,7 +1749,7 @@ class MainActivity : AppCompatActivity() {
             val cache = executarShell("pm trim-caches 1073741824")
             runOnUiThread {
                 fecharAppsSegundoPlano(null)
-                status.text = "Deixar liso aplicado:\n• Animações 0.5x: $anim\n• Limpar cache: $cache\n• Apps em 2º plano: fechando (veja o status no Game Turbo)."
+                status.text = "Deixar liso — resultado:\n• Animações 0.5x: $anim\n• Limpar cache: $cache\n• Apps em 2º plano: fechando (veja o status no Game Turbo)."
             }
         }.start()
     }
@@ -1482,14 +1782,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun aplicarRenderizador(comando: String, rotulo: String) {
         if (!shizukuComPermissao()) {
-            Toast.makeText(this, "Trocar o renderizador precisa do Shizuku com permissão.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Trocar os gráficos precisa do Shizuku com permissão.", Toast.LENGTH_LONG).show()
             return
         }
         val status = findViewById<TextView>(R.id.tvLisoStatus)
-        status.text = "Aplicando renderizador $rotulo… (vale para apps abertos depois; se algo estranhar, volte para o padrão)"
+        status.text = "Aplicando gráficos $rotulo… (só vale para apps abertos depois; se algo ficar estranho, volte para o padrão)"
         Thread {
             val r = executarShell(comando)
-            runOnUiThread { status.text = "Renderizador $rotulo: $r" }
+            runOnUiThread { status.text = "Gráficos $rotulo: $r" }
         }.start()
     }
 
@@ -1504,13 +1804,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun mostrarApiGrafica(pkg: String, nome: String) {
-        val opcoes = arrayOf("Padrão do sistema", "Nativa — OpenGL", "Vulkan — ANGLE")
+        val opcoes = arrayOf("Padrão do sistema", "Normal (OpenGL)", "Vulkan")
         val valores = arrayOf<String?>(null, "native", "angle")
         val atual = lerApiGraficaOverrides()[pkg]
         val indice = when (atual) { "native" -> 1; "angle" -> 2; else -> 0 }
         AlertDialog.Builder(this)
-            .setTitle("API gráfica — $nome")
-            .setMessage("Troca o driver gráfico só deste jogo (mesma opção de \"Preferências do driver gráfico\" nas Opções do desenvolvedor). Vale quando o jogo for aberto de novo. Vulkan (ANGLE) costuma ir melhor no Adreno, mas teste os dois.")
+            .setTitle("Gráficos do jogo — $nome")
+            .setMessage("Troca o modo de gráfico só deste jogo (é a mesma opção que fica nas Opções do desenvolvedor). Só vale quando você abrir o jogo de novo. O modo Vulkan costuma ir melhor neste celular, mas teste os dois.")
             .setSingleChoiceItems(opcoes, indice) { dialog, qual ->
                 aplicarApiGrafica(pkg, valores[qual])
                 dialog.dismiss()
@@ -1521,7 +1821,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun aplicarApiGrafica(pkg: String, modo: String?) {
         if (!shizukuComPermissao()) {
-            Toast.makeText(this, "Trocar a API gráfica precisa do Shizuku com permissão.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Trocar os gráficos do jogo precisa do Shizuku com permissão.", Toast.LENGTH_LONG).show()
             return
         }
         Thread {
@@ -1535,7 +1835,211 @@ class MainActivity : AppCompatActivity() {
                 val vals = overrides.values.joinToString(",")
                 executarShell("settings put global angle_gl_driver_selection_pkgs $pkgs; settings put global angle_gl_driver_selection_values $vals")
             }
-            runOnUiThread { Toast.makeText(this, "API gráfica aplicada: $resultado", Toast.LENGTH_LONG).show() }
+            runOnUiThread { Toast.makeText(this, "Gráficos do jogo — resultado: $resultado", Toast.LENGTH_LONG).show() }
+        }.start()
+    }
+
+    // ---------------- Tela: taxa de atualização e DPI (GLOBAL) ----------------
+    //
+    // LIMITAÇÃO TÉCNICA (verificada na pesquisa): no Android AOSP NÃO existe
+    // ajuste de taxa de atualização nem de DPI por app. As chaves
+    // `settings put system min_refresh_rate / peak_refresh_rate` e o comando
+    // `wm density` são GLOBAIS — valem para o sistema inteiro e para todos os
+    // apps. Ajuste por app só existe em ferramentas próprias de cada
+    // fabricante (ex.: Samsung Game Booster Plus, Xiaomi Game Turbo) ou em ROM
+    // customizada / módulo Xposed — nada disso existe no Moto G53 nem funciona
+    // via Shizuku sem root. Por isso esta seção ajusta SÓ o global, mostra o
+    // valor atual ANTES de mudar, pede confirmação e tem botão de restaurar o
+    // padrão. Não finjo que é "por jogo".
+    //
+    // Segurança: nunca abaixo de 60 Hz (só botões 60/90/120, e só os que o
+    // painel suporta de verdade); DPI só entre 320 e 600; tudo via Shizuku
+    // com o resultado real do comando na tela. Os valores originais são
+    // guardados na primeira mudança para o "Restaurar padrão" voltar
+    // exatamente ao que estava (ou apagar a chave, se não havia nada).
+
+    private fun montarTela() {
+        ligarSaibaMais(R.id.tvSaibaMaisTela, R.id.tvTelaDetalhe)
+        findViewById<Button>(R.id.btnAtualizarTela).setOnClickListener { lerEstadoTela() }
+        findViewById<Button>(R.id.btnTaxa60).setOnClickListener { pedirAplicarTaxa(60) }
+        findViewById<Button>(R.id.btnTaxa90).setOnClickListener { pedirAplicarTaxa(90) }
+        findViewById<Button>(R.id.btnTaxa120).setOnClickListener { pedirAplicarTaxa(120) }
+        findViewById<Button>(R.id.btnDpi320).setOnClickListener { pedirAplicarDpi(320) }
+        findViewById<Button>(R.id.btnDpi360).setOnClickListener { pedirAplicarDpi(360) }
+        findViewById<Button>(R.id.btnDpi420).setOnClickListener { pedirAplicarDpi(420) }
+        findViewById<Button>(R.id.btnDpi480).setOnClickListener { pedirAplicarDpi(480) }
+        findViewById<Button>(R.id.btnRestaurarTela).setOnClickListener { pedirRestaurarTela() }
+        lerEstadoTela()
+    }
+
+    /** Taxas que o painel deste aparelho suporta de verdade (via Display.Mode). */
+    private fun taxasSuportadas(): Set<Int> {
+        return try {
+            val dm = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+            val display = dm.getDisplay(Display.DEFAULT_DISPLAY) ?: return setOf(60)
+            val modos = display.supportedModes.map { it.refreshRate.roundToInt() }.toSet()
+            if (modos.isEmpty()) setOf(60) else modos
+        } catch (e: Exception) {
+            setOf(60)
+        }
+    }
+
+    /** Lê e mostra os valores ATUAIS (taxa mín/máx e DPI) e habilita só as taxas suportadas. */
+    private fun lerEstadoTela() {
+        val tvAtual = findViewById<TextView>(R.id.tvTelaAtual)
+        val tvStatus = findViewById<TextView>(R.id.tvTelaStatus)
+        val suportadas = taxasSuportadas()
+        findViewById<Button>(R.id.btnTaxa60).isEnabled = 60 in suportadas
+        findViewById<Button>(R.id.btnTaxa90).isEnabled = 90 in suportadas
+        findViewById<Button>(R.id.btnTaxa120).isEnabled = 120 in suportadas
+        val rotuloSuporte = "Taxas que este aparelho suporta: " +
+            suportadas.sorted().joinToString(", ") { "${it}Hz" } +
+            ". Botões de taxas não suportadas ficam desligados."
+        tvAtual.text = "Lendo valores atuais…\n$rotuloSuporte"
+        Thread {
+            val min = lerShell("settings get system min_refresh_rate")
+            val peak = lerShell("settings get system peak_refresh_rate")
+            val dpiSaida = lerShell("wm density")
+            val atual = "Taxa mínima atual: ${min ?: "não definida / não consegui ler"}\n" +
+                "Taxa máxima atual: ${peak ?: "não definida / não consegui ler"}\n" +
+                "DPI atual: ${extrairDpi(dpiSaida) ?: "não consegui ler"}"
+            runOnUiThread {
+                tvAtual.text = "$atual\n$rotuloSuporte"
+                if (!shizukuComPermissao()) {
+                    tvStatus.text = "Sem Shizuku com permissão: os valores acima são só leitura. Para mudar, conceda o Shizuku na seção Shizuku — sem ele os comandos devolvem erro e nada é aplicado."
+                }
+            }
+        }.start()
+    }
+
+    /** Extrai o DPI da saída de `wm density` ("Physical density: 320" / "Override density: 420"). */
+    private fun extrairDpi(saida: String?): String? {
+        if (saida.isNullOrBlank()) return null
+        val override = Regex("Override density:\\s*(\\d+)").find(saida)?.groupValues?.get(1)
+        if (override != null) return "$override (alterado)"
+        val fisico = Regex("Physical density:\\s*(\\d+)").find(saida)?.groupValues?.get(1)
+        return fisico?.let { "$it (padrão físico)" }
+    }
+
+    /** DPI numérico atual (override se houver, senão o físico), ou "" se não der para ler. */
+    private fun extrairDpiNumero(): String {
+        val out = lerShell("wm density") ?: return ""
+        return Regex("Override density:\\s*(\\d+)").find(out)?.groupValues?.get(1)
+            ?: Regex("Physical density:\\s*(\\d+)").find(out)?.groupValues?.get(1) ?: ""
+    }
+
+    /** Guarda os valores originais na primeira mudança, para o "Restaurar padrão" voltar ao que estava. */
+    private fun guardarOriginaisTela() {
+        if (prefs.contains(KEY_TAXA_ORIG_MIN)) return
+        prefs.edit()
+            .putString(KEY_TAXA_ORIG_MIN, lerShell("settings get system min_refresh_rate") ?: "")
+            .putString(KEY_TAXA_ORIG_PEAK, lerShell("settings get system peak_refresh_rate") ?: "")
+            .putString(KEY_DPI_ORIG, extrairDpiNumero())
+            .apply()
+    }
+
+    private fun pedirAplicarTaxa(hz: Int) {
+        if (hz < 60) return // nunca abaixo de 60 Hz
+        if (!shizukuComPermissao()) {
+            Toast.makeText(this, "Taxa de atualização precisa do Shizuku com permissão. Sem ele o comando devolve erro e nada é aplicado.", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (hz !in taxasSuportadas()) {
+            Toast.makeText(this, "Este aparelho não suporta ${hz}Hz (veja as taxas suportadas acima).", Toast.LENGTH_LONG).show()
+            return
+        }
+        val atual = findViewById<TextView>(R.id.tvTelaAtual).text
+        AlertDialog.Builder(this)
+            .setTitle("Fixar taxa de atualização em ${hz}Hz?")
+            .setMessage("Valor ATUAL (lido agora do sistema):\n$atual\n\nVou aplicar — GLOBAL, vale para o sistema inteiro e todos os apps, não só para um jogo:\n• settings put system min_refresh_rate $hz.0\n• settings put system peak_refresh_rate $hz.0\n\nIsso fixa a tela em ${hz}Hz. Em ${hz}Hz a bateria dura menos que em 60Hz. Dá para voltar com “Restaurar padrão”.")
+            .setPositiveButton("Sim, aplicar ${hz}Hz") { _, _ -> aplicarTaxa(hz) }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun aplicarTaxa(hz: Int) {
+        val status = findViewById<TextView>(R.id.tvTelaStatus)
+        status.text = "Aplicando ${hz}Hz…"
+        Thread {
+            guardarOriginaisTela()
+            val r = executarShell("settings put system min_refresh_rate $hz.0; settings put system peak_refresh_rate $hz.0")
+            val min = lerShell("settings get system min_refresh_rate")
+            val peak = lerShell("settings get system peak_refresh_rate")
+            runOnUiThread {
+                status.text = "Taxa ${hz}Hz: $r\nValor lido depois de aplicar — mínima: ${min ?: "não definida / não consegui ler"}, máxima: ${peak ?: "não definida / não consegui ler"}."
+                lerEstadoTela()
+            }
+        }.start()
+    }
+
+    private fun pedirAplicarDpi(dpi: Int) {
+        if (dpi !in DPI_MIN..DPI_MAX) {
+            Toast.makeText(this, "DPI fora da faixa segura ($DPI_MIN–$DPI_MAX).", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (!shizukuComPermissao()) {
+            Toast.makeText(this, "Mudar o DPI precisa do Shizuku com permissão. Sem ele o comando devolve erro e nada é aplicado.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val atual = findViewById<TextView>(R.id.tvTelaAtual).text
+        AlertDialog.Builder(this)
+            .setTitle("Mudar o DPI para $dpi?")
+            .setMessage("Valor ATUAL (lido agora do sistema):\n$atual\n\nVou aplicar — GLOBAL, muda o tamanho de TUDO na tela (sistema e todos os apps, não só um jogo):\n• wm density $dpi\n\nDPI maior = letras e botões menores (cabe mais coisa na tela). DPI menor = tudo maior. Faixa segura: $DPI_MIN a $DPI_MAX. Se a tela ficar estranha, use “Restaurar padrão”.")
+            .setPositiveButton("Sim, aplicar DPI $dpi") { _, _ -> aplicarDpi(dpi) }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun aplicarDpi(dpi: Int) {
+        val status = findViewById<TextView>(R.id.tvTelaStatus)
+        status.text = "Aplicando DPI $dpi…"
+        Thread {
+            guardarOriginaisTela()
+            val r = executarShell("wm density $dpi")
+            val depois = lerShell("wm density")
+            runOnUiThread {
+                status.text = "DPI $dpi: $r\nValor lido depois de aplicar: ${depois?.replace("\n", " | ") ?: "não consegui ler"}."
+                lerEstadoTela()
+            }
+        }.start()
+    }
+
+    private fun pedirRestaurarTela() {
+        if (!shizukuComPermissao()) {
+            Toast.makeText(this, "Restaurar o padrão precisa do Shizuku com permissão.", Toast.LENGTH_LONG).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Restaurar taxa e DPI padrão?")
+            .setMessage("Volta a taxa de atualização para o padrão do sistema (remove min_refresh_rate e peak_refresh_rate — o aparelho volta ao modo adaptativo dele) e o DPI para o padrão físico (wm density reset). Vale para o sistema inteiro.")
+            .setPositiveButton("Sim, restaurar") { _, _ -> restaurarTelaPadrao() }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun restaurarTelaPadrao() {
+        val status = findViewById<TextView>(R.id.tvTelaStatus)
+        status.text = "Restaurando padrão…"
+        Thread {
+            val minOrig = prefs.getString(KEY_TAXA_ORIG_MIN, null)
+            val peakOrig = prefs.getString(KEY_TAXA_ORIG_PEAK, null)
+            val dpiOrig = prefs.getString(KEY_DPI_ORIG, null)
+            val linhas = mutableListOf<String>()
+            linhas += "Taxa mínima: " + if (minOrig.isNullOrEmpty()) executarShell("settings delete system min_refresh_rate")
+                else executarShell("settings put system min_refresh_rate $minOrig")
+            linhas += "Taxa máxima: " + if (peakOrig.isNullOrEmpty()) executarShell("settings delete system peak_refresh_rate")
+                else executarShell("settings put system peak_refresh_rate $peakOrig")
+            linhas += "DPI: " + if (dpiOrig.isNullOrEmpty()) executarShell("wm density reset")
+                else executarShell("wm density $dpiOrig")
+            prefs.edit().remove(KEY_TAXA_ORIG_MIN).remove(KEY_TAXA_ORIG_PEAK).remove(KEY_DPI_ORIG).apply()
+            val min = lerShell("settings get system min_refresh_rate")
+            val peak = lerShell("settings get system peak_refresh_rate")
+            val dpi = lerShell("wm density")
+            runOnUiThread {
+                status.text = "Padrão restaurado:\n" + linhas.joinToString("\n") +
+                    "\nValores lidos agora — mínima: ${min ?: "padrão / não consegui ler"}, máxima: ${peak ?: "padrão / não consegui ler"}, DPI: ${dpi?.replace("\n", " | ") ?: "não consegui ler"}."
+                lerEstadoTela()
+            }
         }.start()
     }
 
@@ -1551,54 +2055,54 @@ class MainActivity : AppCompatActivity() {
     // pm install-existing). Nunca sem confirmação.
 
     private val debloatCatalogo = listOf(
-        Triple("com.motorola.demo", "Retail Demo", "Store demonstration mode"),
-        Triple("com.motorola.feedback", "Moto Feedback", "Sends usage feedback/telemetry to Motorola"),
-        Triple("com.motorola.ccc.notification", "CCC Notification", "Motorola's notification and messaging channel"),
-        Triple("com.motorola.genie", "Moto Help / Genie", "Motorola support and tips app"),
-        Triple("com.motorola.help", "Device Help", "Troubleshooting and tips app"),
-        Triple("com.motorola.motocare", "Moto Care", "Support and warranty app"),
-        Triple("com.motorola.android.fmradio", "FM Radio", "FM radio receiver app"),
-        Triple("com.motorola.android.builtinprintservice", "Moto Print Service", "Built-in printing support"),
-        Triple("com.motorola.motosignature.app", "Moto Signature", "Carrier and brand customisation hooks"),
-        Triple("com.motorola.ccc.deviceinfo", "Device Help", "Device diagnostics and support app"),
-        Triple("com.google.android.apps.docs", "Google Docs", "Document editor"),
-        Triple("com.google.android.apps.docs.editors.sheets", "Google Sheets", "Spreadsheet editor"),
-        Triple("com.google.android.apps.docs.editors.slides", "Google Slides", "Presentation editor"),
-        Triple("com.google.android.apps.fitness", "Google Fit", "Health and fitness tracking"),
-        Triple("com.google.android.apps.magazines", "Google News", "News aggregation app"),
-        Triple("com.google.android.apps.meetings", "Google Meet", "Video calling app"),
-        Triple("com.google.android.apps.podcasts", "Google Podcasts", "Podcast listening app"),
-        Triple("com.google.android.apps.tasks", "Google Tasks", "Task list app"),
-        Triple("com.google.android.apps.youtube.kids", "YouTube Kids", "Children's YouTube app"),
-        Triple("com.google.android.apps.youtube.music", "YouTube Music", "YouTube Music streaming app"),
-        Triple("com.google.android.feedback", "Google Feedback", "Sends crash/feedback reports to Google"),
-        Triple("com.google.android.videos", "Google TV / Play Movies", "Google movie/TV purchases and rentals"),
-        Triple("com.google.ar.lens", "Google Lens (AR)", "The standalone Lens app"),
-        Triple("com.google.android.keep", "Google Keep", "Note-taking app"),
-        Triple("com.google.android.apps.subscriptions.red", "Google One", "Google cloud storage subscription manager"),
-        Triple("com.google.android.apps.wallpaper", "Wallpapers", "Google's wallpaper picker"),
-        Triple("com.google.android.onetimeinitializer", "One Time Init", "Runs once on first boot, then does nothing"),
-        Triple("com.google.android.printservice.recommendation", "Print Service Recommendation", "Recommends print services"),
-        Triple("com.facebook.katana", "Facebook App (Pre-installed)", "Pre-installed Facebook app"),
-        Triple("com.facebook.appmanager", "Facebook App Manager", "Auto-updates Facebook without Play Store"),
-        Triple("com.facebook.services", "Facebook Services", "Background Facebook service pre-installed by OEM"),
-        Triple("com.facebook.system", "Facebook System", "Facebook system-level integration"),
-        Triple("com.instagram.android", "Instagram (Pre-installed)", "Pre-installed Instagram app"),
-        Triple("com.netflix.mediaclient", "Netflix (Pre-installed)", "Pre-installed Netflix app"),
-        Triple("com.spotify.music", "Spotify (Pre-installed)", "Pre-installed Spotify music app"),
-        Triple("com.king.candycrushsaga", "Candy Crush Saga", "Preinstalled game"),
-        Triple("com.amazon.mShop.android.shopping", "Amazon Shopping (Pre-installed)", "Pre-installed Amazon shopping app"),
-        Triple("com.linkedin.android", "LinkedIn (Pre-installed)", "Pre-installed LinkedIn app"),
-        Triple("com.microsoft.office.word", "Microsoft Word", "Preinstalled Word app"),
-        Triple("com.microsoft.office.excel", "Microsoft Excel", "Preinstalled Excel app"),
-        Triple("com.microsoft.office.powerpoint", "Microsoft PowerPoint", "Preinstalled PowerPoint app"),
-        Triple("com.microsoft.skydrive", "Microsoft OneDrive", "Pre-installed OneDrive cloud storage"),
-        Triple("com.twitter.android", "X / Twitter", "Preinstalled social app"),
-        Triple("com.snapchat.android", "Snapchat", "Preinstalled social app"),
-        Triple("com.pinterest", "Pinterest", "Preinstalled social app"),
-        Triple("com.tiktok.common", "TikTok (Pre-installed)", "Pre-installed TikTok app"),
-        Triple("com.booking", "Booking.com (Pre-installed)", "Pre-installed Booking.com app"),
-        Triple("com.ebay.mobile", "eBay", "Preinstalled shopping app")
+        Triple("com.motorola.demo", "Retail Demo", "Modo de demonstração da loja"),
+        Triple("com.motorola.feedback", "Moto Feedback", "Envia comentários e dados de uso para a Motorola"),
+        Triple("com.motorola.ccc.notification", "CCC Notification", "Canal de avisos e mensagens da Motorola"),
+        Triple("com.motorola.genie", "Moto Help / Genie", "App de ajuda e dicas da Motorola"),
+        Triple("com.motorola.help", "Device Help", "App de ajuda e solução de problemas"),
+        Triple("com.motorola.motocare", "Moto Care", "App de suporte e garantia"),
+        Triple("com.motorola.android.fmradio", "FM Radio", "App de rádio FM"),
+        Triple("com.motorola.android.builtinprintservice", "Moto Print Service", "Impressão direto do celular"),
+        Triple("com.motorola.motosignature.app", "Moto Signature", "Personalização da marca e da operadora"),
+        Triple("com.motorola.ccc.deviceinfo", "Device Help", "Diagnóstico e ajuda do aparelho"),
+        Triple("com.google.android.apps.docs", "Google Docs", "Editor de textos"),
+        Triple("com.google.android.apps.docs.editors.sheets", "Google Sheets", "Editor de planilhas"),
+        Triple("com.google.android.apps.docs.editors.slides", "Google Slides", "Editor de apresentações"),
+        Triple("com.google.android.apps.fitness", "Google Fit", "App de saúde e exercícios"),
+        Triple("com.google.android.apps.magazines", "Google News", "App de notícias"),
+        Triple("com.google.android.apps.meetings", "Google Meet", "App de videochamada"),
+        Triple("com.google.android.apps.podcasts", "Google Podcasts", "App de podcasts"),
+        Triple("com.google.android.apps.tasks", "Google Tasks", "App de lista de tarefas"),
+        Triple("com.google.android.apps.youtube.kids", "YouTube Kids", "YouTube para crianças"),
+        Triple("com.google.android.apps.youtube.music", "YouTube Music", "App de música do YouTube"),
+        Triple("com.google.android.feedback", "Google Feedback", "Envia relatórios de erro para o Google"),
+        Triple("com.google.android.videos", "Google TV", "Filmes e séries do Google"),
+        Triple("com.google.ar.lens", "Google Lens", "App Google Lens"),
+        Triple("com.google.android.keep", "Google Keep", "App de anotações"),
+        Triple("com.google.android.apps.subscriptions.red", "Google One", "Gerenciador da assinatura Google One"),
+        Triple("com.google.android.apps.wallpaper", "Wallpapers", "App de papéis de parede do Google"),
+        Triple("com.google.android.onetimeinitializer", "One Time Init", "Só funciona na primeira vez que liga o celular"),
+        Triple("com.google.android.printservice.recommendation", "Print Service Recommendation", "Sugere serviços de impressão"),
+        Triple("com.facebook.katana", "Facebook", "Facebook que veio instalado de fábrica"),
+        Triple("com.facebook.appmanager", "Gerenciador do Facebook", "Atualiza o Facebook sem a Play Store"),
+        Triple("com.facebook.services", "Serviços do Facebook", "Serviço do Facebook em 2º plano"),
+        Triple("com.facebook.system", "Integração do Facebook", "Integração do Facebook com o sistema"),
+        Triple("com.instagram.android", "Instagram", "Instagram que veio instalado de fábrica"),
+        Triple("com.netflix.mediaclient", "Netflix", "Netflix que veio instalado de fábrica"),
+        Triple("com.spotify.music", "Spotify", "Spotify que veio instalado de fábrica"),
+        Triple("com.king.candycrushsaga", "Candy Crush Saga", "Jogo que veio instalado de fábrica"),
+        Triple("com.amazon.mShop.android.shopping", "Amazon Shopping", "App de compras da Amazon que veio instalado"),
+        Triple("com.linkedin.android", "LinkedIn", "LinkedIn que veio instalado de fábrica"),
+        Triple("com.microsoft.office.word", "Microsoft Word", "Word que veio instalado de fábrica"),
+        Triple("com.microsoft.office.excel", "Microsoft Excel", "Excel que veio instalado de fábrica"),
+        Triple("com.microsoft.office.powerpoint", "Microsoft PowerPoint", "PowerPoint que veio instalado de fábrica"),
+        Triple("com.microsoft.skydrive", "Microsoft OneDrive", "OneDrive que veio instalado de fábrica"),
+        Triple("com.twitter.android", "X (Twitter)", "X (Twitter) que veio instalado de fábrica"),
+        Triple("com.snapchat.android", "Snapchat", "Snapchat que veio instalado de fábrica"),
+        Triple("com.pinterest", "Pinterest", "Pinterest que veio instalado de fábrica"),
+        Triple("com.tiktok.common", "TikTok", "TikTok que veio instalado de fábrica"),
+        Triple("com.booking", "Booking.com", "Booking.com que veio instalado de fábrica"),
+        Triple("com.ebay.mobile", "eBay", "eBay que veio instalado de fábrica")
     )
 
     // Pacotes que NUNCA podem aparecer como removíveis — lista "essential" do
@@ -1719,7 +2223,7 @@ class MainActivity : AppCompatActivity() {
         lista.removeAllViews()
         debloatChecks.clear()
         if (!shizukuComPermissao()) {
-            status.text = "Debloat precisa do Shizuku com permissão. Conceda na seção Shizuku."
+            status.text = "Remover apps precisa do Shizuku com permissão. Conceda na seção Shizuku."
             return
         }
         status.text = "Listando apps do sistema…"
@@ -1733,7 +2237,7 @@ class MainActivity : AppCompatActivity() {
             }
             runOnUiThread {
                 if (removiveis.isEmpty()) {
-                    status.text = "Nenhum app removível da lista foi encontrado instalado neste aparelho. Nada para remover — o que é bom."
+                    status.text = "Nenhum app dessa lista está instalado neste aparelho. Nada para remover — o que é bom."
                     return@runOnUiThread
                 }
                 for ((pkg, nome, desc) in removiveis) {
@@ -1745,7 +2249,7 @@ class MainActivity : AppCompatActivity() {
                     debloatChecks += pkg to cb
                     lista.addView(cb)
                 }
-                status.text = "${removiveis.size} app(s) removível(is) encontrado(s). Marque os que quiser remover e toque em \"Remover selecionados\". A remoção é reversível."
+                status.text = "Encontrei ${removiveis.size} app(s) que dá para remover. Marque os que quiser remover e toque em \"Remover selecionados\". Dá para desfazer depois."
             }
         }.start()
     }
@@ -1763,7 +2267,7 @@ class MainActivity : AppCompatActivity() {
         }
         AlertDialog.Builder(this)
             .setTitle("Remover ${selecionados.size} app(s)?")
-            .setMessage("Estes apps serão removidos só para o seu usuário (pm uninstall -k --user 0). Dá para restaurar depois com \"Restaurar removidos\".\n\n" + selecionados.joinToString("\n"))
+            .setMessage("Estes apps serão removidos só para você (não apaga os arquivos do sistema). Dá para restaurar depois com \"Restaurar removidos\".\n\n" + selecionados.joinToString("\n"))
             .setPositiveButton("Remover") { _, _ -> executarRemocao(selecionados) }
             .setNegativeButton("Cancelar", null)
             .show()
@@ -1777,7 +2281,7 @@ class MainActivity : AppCompatActivity() {
             val linhas = mutableListOf<String>()
             for (pkg in selecionados) {
                 if (pkg in debloatNuncaTocar) {
-                    linhas += "$pkg: BLOQUEADO (pacote crítico, não removi)"
+                    linhas += "$pkg: BLOQUEADO (app importante, não removi)"
                     continue
                 }
                 val r = executarShell("pm uninstall -k --user 0 $pkg")
@@ -1787,7 +2291,7 @@ class MainActivity : AppCompatActivity() {
             }
             prefs.edit().putStringSet(KEY_DEBLOAT_REMOVIDOS, removidos).apply()
             runOnUiThread {
-                status.text = "Remoção concluída:\n" + linhas.joinToString("\n")
+                status.text = "Resultado da remoção:\n" + linhas.joinToString("\n")
                 listarDebloat()
             }
         }.start()
@@ -1806,7 +2310,7 @@ class MainActivity : AppCompatActivity() {
         }
         AlertDialog.Builder(this)
             .setTitle("Restaurar ${removidos.size} app(s)?")
-            .setMessage("Estes apps voltam com pm install-existing:\n\n" + removidos.joinToString("\n"))
+            .setMessage("Estes apps voltam:\n\n" + removidos.joinToString("\n"))
             .setPositiveButton("Restaurar") { _, _ ->
                 status.text = "Restaurando ${removidos.size} app(s)…"
                 Thread {
@@ -1815,7 +2319,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     prefs.edit().putStringSet(KEY_DEBLOAT_REMOVIDOS, emptySet()).apply()
                     runOnUiThread {
-                        status.text = "Restauração concluída:\n" + linhas.joinToString("\n")
+                        status.text = "Resultado da restauração:\n" + linhas.joinToString("\n")
                         listarDebloat()
                     }
                 }.start()
