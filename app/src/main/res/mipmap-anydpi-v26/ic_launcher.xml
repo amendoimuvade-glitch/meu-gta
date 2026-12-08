@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Zach Performance — ícone adaptativo (API 26+, minSdk do app é 26).
+  Usa o foreground/background vetoriais em roxo; substitui os PNGs
+  verdes antigos de mipmap-*/ic_launcher.png.
+-->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+</adaptive-icon>
