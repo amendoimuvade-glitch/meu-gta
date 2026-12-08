@@ -53,6 +53,8 @@ class MainActivity : AppCompatActivity() {
         private const val PREFS = "motobomba"
         private const val KEY_FIRST_SCORE = "first_score"
         private const val KEY_LAST_SCORE = "last_score"
+        private const val KEY_DEBLOAT_REMOVIDOS = "debloat_removidos"
+        private const val KEY_GFX_OVERRIDES = "gfx_api_overrides"
         private const val NA = "não disponível"
     }
 
@@ -141,6 +143,7 @@ class MainActivity : AppCompatActivity() {
         mostrarPlacares()
         montarPermissoes()
         montarGameTurbo()
+        montarDeixarLiso()
         listarJogos()
     }
 
@@ -1388,7 +1391,436 @@ class MainActivity : AppCompatActivity() {
                 }
                 listarJogos()
             }
+            .setNeutralButton("API gráfica…") { _, _ -> mostrarApiGrafica(pkg, nome) }
             .setNegativeButton("Fechar", null)
+            .show()
+    }
+
+    // ---------------- Deixar liso (métodos 2026) ----------------
+    //
+    // Métodos dos vídeos de otimização 2026 (OtimizadorDroid 3.9, Void ADB,
+    // Shizuku Next, Xerife Tech), no que é seguro e viável sem root:
+    // - animações 0.5x: settings put global window/transition/animator_duration_scale
+    // - limpar cache: pm trim-caches (via Shizuku)
+    // - fechar apps em 2º plano: reutiliza fecharAppsSegundoPlano()
+    // - renderizador HWUI: setprop debug.hwui.renderer skiagl|skiavk (mesma
+    //   propriedade que o OtimizadorDroid usa; via shell do Shizuku, sem root)
+    // - API gráfica por jogo: settings put global angle_gl_driver_selection_pkgs/
+    //   angle_gl_driver_selection_values (mesmo mecanismo de Opções do
+    //   desenvolvedor > "Preferências do driver gráfico"; Vulkan = "angle",
+    //   pois o ANGLE roda OpenGL ES por cima do Vulkan)
+    // NADA aqui precisa de root, de módulo Magisk, de zram/swap, nem de
+    // desinstalação sem confirmação. Tudo que falha mostra o erro real.
+
+    private fun montarDeixarLiso() {
+        findViewById<Button>(R.id.btnDeixarLiso).setOnClickListener { deixarLisoAgora() }
+        findViewById<Button>(R.id.btnAnim05).setOnClickListener { setAnimacoes("0.5", "0.5x") }
+        findViewById<Button>(R.id.btnAnimNormal).setOnClickListener { setAnimacoes("1", "normais (1x)") }
+        findViewById<Button>(R.id.btnLimparCacheTodos).setOnClickListener { limparCacheTodos() }
+        findViewById<Button>(R.id.btnRendererVulkan).setOnClickListener {
+            aplicarRenderizador("setprop debug.hwui.renderer skiavk", "Vulkan (skiavk)")
+        }
+        findViewById<Button>(R.id.btnRendererPadrao).setOnClickListener {
+            aplicarRenderizador("setprop debug.hwui.renderer \"\"", "padrão do sistema")
+        }
+        findViewById<Button>(R.id.btnListarDebloat).setOnClickListener { listarDebloat() }
+        findViewById<Button>(R.id.btnRemoverSelecionados).setOnClickListener { removerSelecionados() }
+        findViewById<Button>(R.id.btnRestaurarRemovidos).setOnClickListener { restaurarRemovidos() }
+    }
+
+    private fun deixarLisoAgora() {
+        if (!shizukuComPermissao()) {
+            Toast.makeText(this, "Deixar liso precisa do Shizuku com permissão. Conceda na seção Shizuku.", Toast.LENGTH_LONG).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Deixar liso agora")
+            .setMessage("Vou aplicar, com o Shizuku:\n• Animações do sistema em 0.5x (interface mais rápida)\n• Limpar cache do sistema (pm trim-caches 1G)\n• Fechar apps em 2º plano\n\nNada aqui precisa de root e tudo é reversível (as animações voltam com o botão \"Animações normais\").")
+            .setPositiveButton("Aplicar") { _, _ -> executarDeixarLiso() }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun executarDeixarLiso() {
+        val status = findViewById<TextView>(R.id.tvLisoStatus)
+        status.text = "Aplicando…"
+        Thread {
+            val anim = executarShell("settings put global window_animation_scale 0.5; settings put global transition_animation_scale 0.5; settings put global animator_duration_scale 0.5")
+            val cache = executarShell("pm trim-caches 1073741824")
+            runOnUiThread {
+                fecharAppsSegundoPlano(null)
+                status.text = "Deixar liso aplicado:\n• Animações 0.5x: $anim\n• Limpar cache: $cache\n• Apps em 2º plano: fechando (veja o status no Game Turbo)."
+            }
+        }.start()
+    }
+
+    private fun setAnimacoes(escala: String, rotulo: String) {
+        if (!shizukuComPermissao()) {
+            Toast.makeText(this, "Animações precisam do Shizuku com permissão.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val status = findViewById<TextView>(R.id.tvLisoStatus)
+        status.text = "Aplicando animações $rotulo…"
+        Thread {
+            val r = executarShell("settings put global window_animation_scale $escala; settings put global transition_animation_scale $escala; settings put global animator_duration_scale $escala")
+            runOnUiThread { status.text = "Animações $rotulo: $r" }
+        }.start()
+    }
+
+    private fun limparCacheTodos() {
+        if (!shizukuComPermissao()) {
+            Toast.makeText(this, "Limpar cache precisa do Shizuku com permissão.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val status = findViewById<TextView>(R.id.tvLisoStatus)
+        status.text = "Limpando cache…"
+        Thread {
+            val r = executarShell("pm trim-caches 1073741824")
+            runOnUiThread { status.text = "Limpar cache: $r" }
+        }.start()
+    }
+
+    private fun aplicarRenderizador(comando: String, rotulo: String) {
+        if (!shizukuComPermissao()) {
+            Toast.makeText(this, "Trocar o renderizador precisa do Shizuku com permissão.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val status = findViewById<TextView>(R.id.tvLisoStatus)
+        status.text = "Aplicando renderizador $rotulo… (vale para apps abertos depois; se algo estranhar, volte para o padrão)"
+        Thread {
+            val r = executarShell(comando)
+            runOnUiThread { status.text = "Renderizador $rotulo: $r" }
+        }.start()
+    }
+
+    // ---------------- API gráfica por jogo ----------------
+
+    private fun lerApiGraficaOverrides(): MutableMap<String, String> {
+        return prefs.getStringSet(KEY_GFX_OVERRIDES, emptySet())!!
+            .mapNotNull {
+                val sep = it.indexOf('|')
+                if (sep <= 0) null else it.substring(0, sep) to it.substring(sep + 1)
+            }.toMap().toMutableMap()
+    }
+
+    private fun mostrarApiGrafica(pkg: String, nome: String) {
+        val opcoes = arrayOf("Padrão do sistema", "Nativa — OpenGL", "Vulkan — ANGLE")
+        val valores = arrayOf<String?>(null, "native", "angle")
+        val atual = lerApiGraficaOverrides()[pkg]
+        val indice = when (atual) { "native" -> 1; "angle" -> 2; else -> 0 }
+        AlertDialog.Builder(this)
+            .setTitle("API gráfica — $nome")
+            .setMessage("Troca o driver gráfico só deste jogo (mesma opção de \"Preferências do driver gráfico\" nas Opções do desenvolvedor). Vale quando o jogo for aberto de novo. Vulkan (ANGLE) costuma ir melhor no Adreno, mas teste os dois.")
+            .setSingleChoiceItems(opcoes, indice) { dialog, qual ->
+                aplicarApiGrafica(pkg, valores[qual])
+                dialog.dismiss()
+            }
+            .setNegativeButton("Fechar", null)
+            .show()
+    }
+
+    private fun aplicarApiGrafica(pkg: String, modo: String?) {
+        if (!shizukuComPermissao()) {
+            Toast.makeText(this, "Trocar a API gráfica precisa do Shizuku com permissão.", Toast.LENGTH_LONG).show()
+            return
+        }
+        Thread {
+            val overrides = lerApiGraficaOverrides()
+            if (modo == null) overrides.remove(pkg) else overrides[pkg] = modo
+            prefs.edit().putStringSet(KEY_GFX_OVERRIDES, overrides.map { "${it.key}|${it.value}" }.toSet()).apply()
+            val resultado = if (overrides.isEmpty()) {
+                executarShell("settings delete global angle_gl_driver_selection_pkgs; settings delete global angle_gl_driver_selection_values")
+            } else {
+                val pkgs = overrides.keys.joinToString(",")
+                val vals = overrides.values.joinToString(",")
+                executarShell("settings put global angle_gl_driver_selection_pkgs $pkgs; settings put global angle_gl_driver_selection_values $vals")
+            }
+            runOnUiThread { Toast.makeText(this, "API gráfica aplicada: $resultado", Toast.LENGTH_LONG).show() }
+        }.start()
+    }
+
+    // ---------------- Debloat seguro (sem root) ----------------
+    //
+    // Catálogo: só o nível "Recommended" do banco do projeto Clean-Your-Mobile
+    // (https://github.com/0xgh0stri13y/Clean-Your-Mobile, licença MIT —
+    // Copyright (c) 2026 0xgh0stri13y and Clean Your Mobile contributors).
+    // Só aparecem apps que estão instalados NO APARELHO e são apps de sistema
+    // (pm list packages -s). O Moto Gametime foi excluído de propósito: é a
+    // ferramenta de jogo da Motorola que o usuário usa.
+    // Remoção: pm uninstall -k --user 0 (só para o usuário 0, reversível com
+    // pm install-existing). Nunca sem confirmação.
+
+    private val debloatCatalogo = listOf(
+        Triple("com.motorola.demo", "Retail Demo", "Store demonstration mode"),
+        Triple("com.motorola.feedback", "Moto Feedback", "Sends usage feedback/telemetry to Motorola"),
+        Triple("com.motorola.ccc.notification", "CCC Notification", "Motorola's notification and messaging channel"),
+        Triple("com.motorola.genie", "Moto Help / Genie", "Motorola support and tips app"),
+        Triple("com.motorola.help", "Device Help", "Troubleshooting and tips app"),
+        Triple("com.motorola.motocare", "Moto Care", "Support and warranty app"),
+        Triple("com.motorola.android.fmradio", "FM Radio", "FM radio receiver app"),
+        Triple("com.motorola.android.builtinprintservice", "Moto Print Service", "Built-in printing support"),
+        Triple("com.motorola.motosignature.app", "Moto Signature", "Carrier and brand customisation hooks"),
+        Triple("com.motorola.ccc.deviceinfo", "Device Help", "Device diagnostics and support app"),
+        Triple("com.google.android.apps.docs", "Google Docs", "Document editor"),
+        Triple("com.google.android.apps.docs.editors.sheets", "Google Sheets", "Spreadsheet editor"),
+        Triple("com.google.android.apps.docs.editors.slides", "Google Slides", "Presentation editor"),
+        Triple("com.google.android.apps.fitness", "Google Fit", "Health and fitness tracking"),
+        Triple("com.google.android.apps.magazines", "Google News", "News aggregation app"),
+        Triple("com.google.android.apps.meetings", "Google Meet", "Video calling app"),
+        Triple("com.google.android.apps.podcasts", "Google Podcasts", "Podcast listening app"),
+        Triple("com.google.android.apps.tasks", "Google Tasks", "Task list app"),
+        Triple("com.google.android.apps.youtube.kids", "YouTube Kids", "Children's YouTube app"),
+        Triple("com.google.android.apps.youtube.music", "YouTube Music", "YouTube Music streaming app"),
+        Triple("com.google.android.feedback", "Google Feedback", "Sends crash/feedback reports to Google"),
+        Triple("com.google.android.videos", "Google TV / Play Movies", "Google movie/TV purchases and rentals"),
+        Triple("com.google.ar.lens", "Google Lens (AR)", "The standalone Lens app"),
+        Triple("com.google.android.keep", "Google Keep", "Note-taking app"),
+        Triple("com.google.android.apps.subscriptions.red", "Google One", "Google cloud storage subscription manager"),
+        Triple("com.google.android.apps.wallpaper", "Wallpapers", "Google's wallpaper picker"),
+        Triple("com.google.android.onetimeinitializer", "One Time Init", "Runs once on first boot, then does nothing"),
+        Triple("com.google.android.printservice.recommendation", "Print Service Recommendation", "Recommends print services"),
+        Triple("com.facebook.katana", "Facebook App (Pre-installed)", "Pre-installed Facebook app"),
+        Triple("com.facebook.appmanager", "Facebook App Manager", "Auto-updates Facebook without Play Store"),
+        Triple("com.facebook.services", "Facebook Services", "Background Facebook service pre-installed by OEM"),
+        Triple("com.facebook.system", "Facebook System", "Facebook system-level integration"),
+        Triple("com.instagram.android", "Instagram (Pre-installed)", "Pre-installed Instagram app"),
+        Triple("com.netflix.mediaclient", "Netflix (Pre-installed)", "Pre-installed Netflix app"),
+        Triple("com.spotify.music", "Spotify (Pre-installed)", "Pre-installed Spotify music app"),
+        Triple("com.king.candycrushsaga", "Candy Crush Saga", "Preinstalled game"),
+        Triple("com.amazon.mShop.android.shopping", "Amazon Shopping (Pre-installed)", "Pre-installed Amazon shopping app"),
+        Triple("com.linkedin.android", "LinkedIn (Pre-installed)", "Pre-installed LinkedIn app"),
+        Triple("com.microsoft.office.word", "Microsoft Word", "Preinstalled Word app"),
+        Triple("com.microsoft.office.excel", "Microsoft Excel", "Preinstalled Excel app"),
+        Triple("com.microsoft.office.powerpoint", "Microsoft PowerPoint", "Preinstalled PowerPoint app"),
+        Triple("com.microsoft.skydrive", "Microsoft OneDrive", "Pre-installed OneDrive cloud storage"),
+        Triple("com.twitter.android", "X / Twitter", "Preinstalled social app"),
+        Triple("com.snapchat.android", "Snapchat", "Preinstalled social app"),
+        Triple("com.pinterest", "Pinterest", "Preinstalled social app"),
+        Triple("com.tiktok.common", "TikTok (Pre-installed)", "Pre-installed TikTok app"),
+        Triple("com.booking", "Booking.com (Pre-installed)", "Pre-installed Booking.com app"),
+        Triple("com.ebay.mobile", "eBay", "Preinstalled shopping app")
+    )
+
+    // Pacotes que NUNCA podem aparecer como removíveis — lista "essential" do
+    // Clean-Your-Mobile (universal + Motorola). Mesmo que um deles caísse no
+    // catálogo por engano, o filtro em listarDebloat() o barraria.
+    private val debloatNuncaTocar = setOf(
+        "android",
+        "com.android.adservices.api",
+        "com.android.bluetooth",
+        "com.android.bluetoothmidiservice",
+        "com.android.camera",
+        "com.android.camera2",
+        "com.android.cellbroadcastreceiver",
+        "com.android.cellbroadcastservice",
+        "com.android.certinstaller",
+        "com.android.companiondevicemanager",
+        "com.android.contacts",
+        "com.android.devicelockcontroller",
+        "com.android.dynsystem",
+        "com.android.emergency",
+        "com.android.externalstorage",
+        "com.android.federatedcompute.services",
+        "com.android.healthconnect.controller",
+        "com.android.incallui",
+        "com.android.inputdevices",
+        "com.android.keychain",
+        "com.android.launcher",
+        "com.android.launcher3",
+        "com.android.localtransport",
+        "com.android.location.fused",
+        "com.android.managedprovisioning",
+        "com.android.mms.service",
+        "com.android.mtp",
+        "com.android.networkstack",
+        "com.android.nfc",
+        "com.android.ons",
+        "com.android.packageinstaller",
+        "com.android.permissioncontroller",
+        "com.android.phone",
+        "com.android.providers.blockednumber",
+        "com.android.providers.calendar",
+        "com.android.providers.contacts",
+        "com.android.providers.downloads",
+        "com.android.providers.media",
+        "com.android.providers.media.module",
+        "com.android.providers.partnerbookmarks",
+        "com.android.providers.settings",
+        "com.android.providers.telephony",
+        "com.android.providers.userdictionary",
+        "com.android.se",
+        "com.android.server.telecom",
+        "com.android.settings",
+        "com.android.setupwizard",
+        "com.android.shell",
+        "com.android.stk",
+        "com.android.storagemanager",
+        "com.android.systemui",
+        "com.android.vending",
+        "com.android.wallpaper",
+        "com.android.webview",
+        "com.android.wifi",
+        "com.android.wifi.resources",
+        "com.fido.asm",
+        "com.fido.fido2client",
+        "com.fido.uafclient",
+        "com.google.android.apps.messaging",
+        "com.google.android.appsearch.apk",
+        "com.google.android.captiveportallogin",
+        "com.google.android.cellbroadcastreceiver",
+        "com.google.android.cellbroadcastservice",
+        "com.google.android.configupdater",
+        "com.google.android.connectivity.resources",
+        "com.google.android.contactkeys",
+        "com.google.android.contacts",
+        "com.google.android.devicelockcontroller",
+        "com.google.android.dialer",
+        "com.google.android.documentsui",
+        "com.google.android.euicc",
+        "com.google.android.ext.services",
+        "com.google.android.ext.shared",
+        "com.google.android.federatedcompute",
+        "com.google.android.gms",
+        "com.google.android.gsf",
+        "com.google.android.healthconnect.controller",
+        "com.google.android.hotspot2.osulogin",
+        "com.google.android.ims",
+        "com.google.android.inputmethod.latin",
+        "com.google.android.modulemetadata",
+        "com.google.android.networkstack",
+        "com.google.android.networkstack.tethering",
+        "com.google.android.ondevicepersonalization.services",
+        "com.google.android.packageinstaller",
+        "com.google.android.permissioncontroller",
+        "com.google.android.photopicker",
+        "com.google.android.providers.media.module",
+        "com.google.android.rkpdapp",
+        "com.google.android.safetycenter.resources",
+        "com.google.android.safetycore",
+        "com.google.android.sdksandbox",
+        "com.google.android.setupwizard",
+        "com.google.android.uwb.resources",
+        "com.google.android.verifier",
+        "com.google.android.webview",
+        "com.google.android.wifi.dialog",
+        "com.google.android.wifi.resources",
+        "com.google.mainline.telemetry",
+        "com.motorola.camera3",
+        "com.motorola.contacts",
+        "com.motorola.launcher3",
+        "com.motorola.messaging"
+    )
+
+    private val debloatChecks = mutableListOf<Pair<String, CheckBox>>()
+
+    private fun listarDebloat() {
+        val lista = findViewById<LinearLayout>(R.id.debloatList)
+        val status = findViewById<TextView>(R.id.tvDebloatStatus)
+        lista.removeAllViews()
+        debloatChecks.clear()
+        if (!shizukuComPermissao()) {
+            status.text = "Debloat precisa do Shizuku com permissão. Conceda na seção Shizuku."
+            return
+        }
+        status.text = "Listando apps do sistema…"
+        Thread {
+            val saida = executarShell("pm list packages -s")
+            val instalados = saida.lines()
+                .mapNotNull { it.removePrefix("package:").trim().takeIf { l -> l.isNotEmpty() } }
+                .toSet()
+            val removiveis = debloatCatalogo.filter { (pkg, _, _) ->
+                pkg in instalados && pkg !in debloatNuncaTocar
+            }
+            runOnUiThread {
+                if (removiveis.isEmpty()) {
+                    status.text = "Nenhum app removível da lista foi encontrado instalado neste aparelho. Nada para remover — o que é bom."
+                    return@runOnUiThread
+                }
+                for ((pkg, nome, desc) in removiveis) {
+                    val cb = CheckBox(this).apply {
+                        text = "$nome — $desc\n$pkg"
+                        textSize = 15f
+                        setTextColor(0xFFFFFFFF.toInt())
+                    }
+                    debloatChecks += pkg to cb
+                    lista.addView(cb)
+                }
+                status.text = "${removiveis.size} app(s) removível(is) encontrado(s). Marque os que quiser remover e toque em \"Remover selecionados\". A remoção é reversível."
+            }
+        }.start()
+    }
+
+    private fun removerSelecionados() {
+        val selecionados = debloatChecks.filter { (_, cb) -> cb.isChecked }.map { (pkg, _) -> pkg }
+        val status = findViewById<TextView>(R.id.tvDebloatStatus)
+        if (selecionados.isEmpty()) {
+            Toast.makeText(this, "Marque pelo menos um app na lista.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!shizukuComPermissao()) {
+            Toast.makeText(this, "Remover apps precisa do Shizuku com permissão.", Toast.LENGTH_LONG).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Remover ${selecionados.size} app(s)?")
+            .setMessage("Estes apps serão removidos só para o seu usuário (pm uninstall -k --user 0). Dá para restaurar depois com \"Restaurar removidos\".\n\n" + selecionados.joinToString("\n"))
+            .setPositiveButton("Remover") { _, _ -> executarRemocao(selecionados) }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun executarRemocao(selecionados: List<String>) {
+        val status = findViewById<TextView>(R.id.tvDebloatStatus)
+        status.text = "Removendo ${selecionados.size} app(s)…"
+        Thread {
+            val removidos = prefs.getStringSet(KEY_DEBLOAT_REMOVIDOS, emptySet())!!.toMutableSet()
+            val linhas = mutableListOf<String>()
+            for (pkg in selecionados) {
+                if (pkg in debloatNuncaTocar) {
+                    linhas += "$pkg: BLOQUEADO (pacote crítico, não removi)"
+                    continue
+                }
+                val r = executarShell("pm uninstall -k --user 0 $pkg")
+                val ok = "Success" in r
+                if (ok) removidos += pkg
+                linhas += "$pkg: " + if (ok) "removido" else r
+            }
+            prefs.edit().putStringSet(KEY_DEBLOAT_REMOVIDOS, removidos).apply()
+            runOnUiThread {
+                status.text = "Remoção concluída:\n" + linhas.joinToString("\n")
+                listarDebloat()
+            }
+        }.start()
+    }
+
+    private fun restaurarRemovidos() {
+        val removidos = prefs.getStringSet(KEY_DEBLOAT_REMOVIDOS, emptySet())!!.toList()
+        val status = findViewById<TextView>(R.id.tvDebloatStatus)
+        if (removidos.isEmpty()) {
+            Toast.makeText(this, "Nenhum app removido por este app para restaurar.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!shizukuComPermissao()) {
+            Toast.makeText(this, "Restaurar apps precisa do Shizuku com permissão.", Toast.LENGTH_LONG).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Restaurar ${removidos.size} app(s)?")
+            .setMessage("Estes apps voltam com pm install-existing:\n\n" + removidos.joinToString("\n"))
+            .setPositiveButton("Restaurar") { _, _ ->
+                status.text = "Restaurando ${removidos.size} app(s)…"
+                Thread {
+                    val linhas = removidos.map { pkg ->
+                        "$pkg: " + executarShell("pm install-existing $pkg")
+                    }
+                    prefs.edit().putStringSet(KEY_DEBLOAT_REMOVIDOS, emptySet()).apply()
+                    runOnUiThread {
+                        status.text = "Restauração concluída:\n" + linhas.joinToString("\n")
+                        listarDebloat()
+                    }
+                }.start()
+            }
+            .setNegativeButton("Cancelar", null)
             .show()
     }
 }
