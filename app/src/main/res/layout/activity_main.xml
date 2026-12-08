@@ -461,6 +461,146 @@
 
         </LinearLayout>
 
+
+        <!-- Deixar liso (métodos 2026) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/card_background"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Deixar liso (métodos 2026)"
+            android:textColor="#FFFFFF"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Métodos dos vídeos de otimização 2026, sem root e com a sua permissão: animações mais rápidas, limpeza de cache, fechar apps em 2º plano e trocar a API gráfica por jogo (nas configurações de cada jogo, em “Meus jogos”)."
+            android:textColor="#CCCCCC"
+            android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/btnDeixarLiso"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Deixar liso agora"
+            android:textSize="18sp" />
+
+        <TextView
+            android:id="@+id/tvLisoStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Nada aplicado ainda."
+            android:textColor="#B388FF"
+            android:textSize="15sp" />
+
+        <Button
+            android:id="@+id/btnAnim05"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Animações 0.5x (mais rápido)"
+            android:textSize="16sp" />
+
+        <Button
+            android:id="@+id/btnAnimNormal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Animações normais (1x)"
+            android:textSize="16sp" />
+
+        <Button
+            android:id="@+id/btnLimparCacheTodos"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Limpar cache de todos os apps"
+            android:textSize="16sp" />
+
+        <Button
+            android:id="@+id/btnRendererVulkan"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Renderizador: Vulkan (testar)"
+            android:textSize="16sp" />
+
+        <Button
+            android:id="@+id/btnRendererPadrao"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Renderizador: padrão do sistema"
+            android:textSize="16sp" />
+
+        </LinearLayout>
+
+        <!-- Debloat seguro (sem root) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/card_background"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Debloat seguro (sem root)"
+            android:textColor="#FFFFFF"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Remove só apps pré-instalados de bloatware (lista do projeto Clean-Your-Mobile, nível “Recommended”). A remoção é por usuário e reversível com o botão “Restaurar removidos”. Nada crítico aparece aqui: telefone, SMS, Play Services, launcher, teclado, câmera e configurações nunca são listados."
+            android:textColor="#CCCCCC"
+            android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/btnListarDebloat"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Listar apps removíveis"
+            android:textSize="16sp" />
+
+        <LinearLayout
+            android:id="@+id/debloatList"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+
+        <Button
+            android:id="@+id/btnRemoverSelecionados"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Remover selecionados"
+            android:textSize="16sp" />
+
+        <Button
+            android:id="@+id/btnRestaurarRemovidos"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Restaurar removidos"
+            android:textSize="16sp" />
+
+        <TextView
+            android:id="@+id/tvDebloatStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Nenhum app listado ainda. Toque em “Listar apps removíveis” (precisa do Shizuku)."
+            android:textColor="#FFFFFF"
+            android:textSize="15sp" />
+
+        </LinearLayout>
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
