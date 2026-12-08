@@ -12,6 +12,7 @@ import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.IBinder
+import android.provider.Settings
 import android.util.TypedValue
 import android.view.Choreographer
 import android.view.Gravity
@@ -27,7 +28,7 @@ import java.io.File
 /**
  * Bolinha flutuante do Game Turbo (sobreposição por cima do jogo).
  *
- * - A bolinha (círculo verde com "Z") fica visível por cima de qualquer
+ * - A bolinha (círculo roxo com "Z") fica visível por cima de qualquer
  *   jogo. Pode ser ARRASTADA para qualquer canto da tela.
  * - Um TOQUE na bolinha abre o painel do Game Turbo: FPS + temperatura,
  *   botões de modo (Equilibrado / Bateria / Turbo), fechar apps em 2º
@@ -46,6 +47,14 @@ class GameOverlayService : Service(), Choreographer.FrameCallback {
     companion object {
         const val ACTION_STOP = "com.motobomba.performance.STOP_OVERLAY"
         const val CHANNEL_ID = "motobomba_overlay"
+
+        /**
+         * Verdadeiro só enquanto o serviço está em primeiro plano de verdade.
+         * A MainActivity lê isto para não dizer "bolinha ligada" quando o
+         * serviço morreu sem conseguir subir (ex.: sem permissão de overlay).
+         */
+        @Volatile
+        var estaRodando = false
     }
 
     private var windowManager: WindowManager? = null
@@ -60,12 +69,26 @@ class GameOverlayService : Service(), Choreographer.FrameCallback {
     private var fps = -1
     private var running = false
     private var painelAberto = false
+    /** Verdadeiro só se o startForeground() completou sem exceção. */
+    private var foregroundOk = false
     private lateinit var prefs: SharedPreferences
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
+        // Sem permissão de overlay nem adianta subir: a bolinha não pode
+        // aparecer e o serviço morreria logo depois. Avisa e desiste aqui,
+        // antes do startForeground, em vez de fingir que ligou.
+        if (!Settings.canDrawOverlays(this)) {
+            Toast.makeText(
+                this,
+                "Bolinha não ligada: conceda “Mostrar por cima de outros apps” na Central de permissões.",
+                Toast.LENGTH_LONG
+            ).show()
+            stopSelf()
+            return
+        }
         // Mesmo arquivo de preferências da MainActivity, para o modo
         // escolhido no app e na bolinha ser o mesmo.
         prefs = getSharedPreferences("motobomba", Context.MODE_PRIVATE)
@@ -86,13 +109,22 @@ class GameOverlayService : Service(), Choreographer.FrameCallback {
         }
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                // Android 14+: o tipo declarado no manifest (specialUse) é
+                // obrigatório aqui; sem ele dá MissingForegroundServiceTypeException.
                 startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
             } else {
                 startForeground(1, notification)
             }
+            foregroundOk = true
+            estaRodando = true
         } catch (e: Exception) {
+            // Ex.: o sistema recusou o foreground service (Android 12+ barra
+            // início em 2º plano). Tenta a forma legada uma vez; se falhar
+            // também, desiste sem crash e sem deixar a bolinha órfã.
             try {
                 startForeground(1, notification)
+                foregroundOk = true
+                estaRodando = true
             } catch (e2: Exception) {
                 stopSelf()
                 return
@@ -103,6 +135,13 @@ class GameOverlayService : Service(), Choreographer.FrameCallback {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             parar()
+            return START_NOT_STICKY
+        }
+        // O onStartCommand pode chegar mesmo quando o onCreate desistiu
+        // (sem overlay ou sem foreground). Sem essas duas condições a
+        // bolinha não pode existir: desiste sem tentar o addView.
+        if (!foregroundOk || !Settings.canDrawOverlays(this)) {
+            stopSelf()
             return START_NOT_STICKY
         }
         if (bubbleView == null) {
@@ -146,6 +185,10 @@ class GameOverlayService : Service(), Choreographer.FrameCallback {
             textSize = 26f
             gravity = Gravity.CENTER
             setTextColor(0xFFFFFFFF.toInt())
+            // Sombra suave para a bolinha se destacar por cima do jogo.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                elevation = dp(4).toFloat()
+            }
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(0xFF7C4DFF.toInt())
@@ -235,11 +278,18 @@ class GameOverlayService : Service(), Choreographer.FrameCallback {
             setTextColor(0xFFFFFFFF.toInt())
         })
         tvPainelInfo = TextView(this).apply {
-            text = "FPS: —\nTemp: —\nModo: ${modoAtual()}"
+            text = "FPS da tela: não disponível\nTemp: não disponível\nModo: ${modoAtual()}"
             textSize = 16f
             setTextColor(0xFFB388FF.toInt())
         }
         painel.addView(tvPainelInfo)
+        // Deixa claro: o FPS medido é o da tela (Choreographer), não o FPS
+        // interno do jogo — o app não consegue ler o FPS do jogo sem root.
+        painel.addView(TextView(this).apply {
+            text = "FPS = quadros da tela do aparelho, não do jogo."
+            textSize = 12f
+            setTextColor(0xFF999999.toInt())
+        })
         tvPainelStatus = TextView(this).apply {
             text = ""
             textSize = 14f
@@ -249,16 +299,31 @@ class GameOverlayService : Service(), Choreographer.FrameCallback {
 
         val linhaModos = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for (modo in listOf("Equilibrado", "Bateria", "Turbo")) {
+            val ativo = modo == modoAtual()
             linhaModos.addView(Button(this).apply {
                 text = modo
                 textSize = 13f
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                // Modo ativo em roxo (#7C4DFF); os outros em cinza escuro.
+                // Sem mudar ids: só o visual dos botões criados em código.
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(10).toFloat()
+                    setColor(if (ativo) 0xFF7C4DFF.toInt() else 0xFF333333.toInt())
+                }
+                setTextColor(0xFFFFFFFF.toInt())
                 setOnClickListener {
                     prefs.edit().putString("modo_turbo", modo).apply()
                     val msg = TurboActions.aplicarModo(this@GameOverlayService, modo, false)
                     tvPainelStatus?.text = msg
                     atualizarTexto()
-                    Toast.makeText(this@GameOverlayService, "Modo $modo aplicado.", Toast.LENGTH_SHORT).show()
+                    // Toast honesto: mostra o MESMO texto do status, que diz
+                    // o que deu e o que não deu para aplicar — nunca "aplicado"
+                    // quando uma parte falhou por falta de permissão.
+                    Toast.makeText(this@GameOverlayService, msg, Toast.LENGTH_LONG).show()
+                    // Redesenha o painel para o destaque roxo ir para o novo modo.
+                    fecharPainel()
+                    abrirPainel()
                 }
             })
         }
@@ -332,6 +397,10 @@ class GameOverlayService : Service(), Choreographer.FrameCallback {
         }
         panelView = null
         panelParams = null
+        // Sem isto as referências ficavam apontando para views já removidas
+        // e o atualizarTexto() continuava postando nelas (vazamento leve).
+        tvPainelInfo = null
+        tvPainelStatus = null
         painelAberto = false
     }
 
@@ -354,9 +423,10 @@ class GameOverlayService : Service(), Choreographer.FrameCallback {
     private fun atualizarTexto() {
         val temp = lerTemperaturaC()
         val tempTxt = if (temp != null) "${"%.1f".format(temp)}°C" else "não disponível"
-        val fpsTxt = if (fps >= 0) "$fps FPS" else "—"
+        // FPS ainda sem medição: "não disponível", nunca um número inventado.
+        val fpsTxt = if (fps >= 0) "$fps FPS" else "não disponível"
         tvPainelInfo?.post {
-            tvPainelInfo?.text = "FPS: $fpsTxt\nTemp: $tempTxt\nModo: ${modoAtual()}"
+            tvPainelInfo?.text = "FPS da tela: $fpsTxt\nTemp: $tempTxt\nModo: ${modoAtual()}"
         }
     }
 
@@ -392,6 +462,7 @@ class GameOverlayService : Service(), Choreographer.FrameCallback {
     }
 
     override fun onDestroy() {
+        estaRodando = false
         parar()
         super.onDestroy()
     }
