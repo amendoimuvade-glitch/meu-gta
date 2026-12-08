@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Círculo roxo de fundo para o placeholder da grade de jogos:
+     quando o ícone do jogo não pode ser carregado, mostra a inicial
+     do nome sobre este círculo em vez de deixar a célula vazia. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="@color/void_purple" />
+</shape>
