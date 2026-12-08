@@ -30,14 +30,14 @@ object Permissions {
         PermItem(
             id = "shizuku",
             titulo = "Permissão do Shizuku",
-            motivo = "Ler dados do celular e aplicar melhorias com privilégio de ADB, sem root.",
+            motivo = "Ler dados do celular e aplicar melhorias com a ajuda do Shizuku, sem root.",
             concedida = { ShizukuHelper.temPermissao(it) },
             pedir = { ctx -> ShizukuHelper.pedirPermissao(ctx) }
         ),
         PermItem(
             id = "overlay",
             titulo = "Mostrar por cima de outros apps",
-            motivo = "Mostrar a sobreposição de FPS + temperatura enquanto você joga.",
+            motivo = "Mostrar a bolinha do Game Turbo com o FPS da tela e a temperatura enquanto você joga.",
             concedida = { Settings.canDrawOverlays(it) },
             pedir = { ctx ->
                 ctx.startActivity(
@@ -80,7 +80,7 @@ object Permissions {
         PermItem(
             id = "notif_listener",
             titulo = "Acesso às notificações",
-            motivo = "Bloquear notificações enquanto você joga (o app descarta as notificações que chegam).",
+            motivo = "Bloquear notificações enquanto você joga (o app apaga as notificações que chegam).",
             concedida = { ctx -> listenerAtivo(ctx) },
             pedir = { ctx ->
                 ctx.startActivity(
@@ -104,7 +104,7 @@ object Permissions {
         PermItem(
             id = "ignore_battery",
             titulo = "Ignorar otimização de bateria (só para este app)",
-            motivo = "Deixar o Zach Performance rodando em 2º plano sem o sistema matar ele.",
+            motivo = "Deixar o Zach Performance rodando em 2º plano sem o sistema fechar ele sozinho.",
             concedida = { ctx ->
                 (ctx.getSystemService(Context.POWER_SERVICE) as PowerManager)
                     .isIgnoringBatteryOptimizations(ctx.packageName)
