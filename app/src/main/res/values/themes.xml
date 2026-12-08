@@ -1,10 +1,40 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Proposta 1 "VOID fiel" — paleta inspirada no app VOID ADB (fundo bem
+         escuro + roxo), sem copiar o app. As cores vivem aqui para o layout
+         activity_main.xml desta mesma pasta poder usar @color/void_*.
+         (Num projeto Android normal, cores costumam ir em colors.xml;
+         colocá-las aqui é válido — <resources> aceita <color> — e mantém
+         esta proposta em só 2 arquivos XML.) -->
+
+    <!-- Fundo -->
+    <color name="void_bg">#0A0A13</color>
+    <!-- Cards -->
+    <color name="void_card">#171724</color>
+    <color name="void_card_elevated">#262640</color>
+    <color name="void_card_border">#2E2E4A</color>
+    <!-- Roxo principal -->
+    <color name="void_purple">#7C4DFF</color>
+    <color name="void_purple_dark">#5E35B1</color>
+    <color name="void_purple_light">#B388FF</color>
+    <!-- Textos -->
+    <color name="void_text">#FFFFFF</color>
+    <color name="void_text_secondary">#B0B0C8</color>
+    <color name="void_text_muted">#8888A0</color>
+    <!-- Estados -->
+    <color name="void_success">#00E676</color>
+    <color name="void_warning">#FFB300</color>
+
     <style name="Theme.Zach" parent="Theme.MaterialComponents.DayNight.DarkActionBar">
-        <item name="colorPrimary">#7C4DFF</item>
-        <item name="colorPrimaryVariant">#5E35B1</item>
-        <item name="colorOnPrimary">#FFFFFF</item>
-        <item name="android:windowBackground">#0F0F1A</item>
-        <item name="colorSurface">#1E1E2E</item>
+        <item name="colorPrimary">@color/void_purple</item>
+        <item name="colorPrimaryVariant">@color/void_purple_dark</item>
+        <item name="colorOnPrimary">@color/void_text</item>
+        <item name="colorSecondary">@color/void_purple_light</item>
+        <item name="colorAccent">@color/void_purple</item>
+        <item name="colorControlActivated">@color/void_purple</item>
+        <item name="android:windowBackground">@color/void_bg</item>
+        <item name="colorSurface">@color/void_card</item>
+        <item name="android:textColorPrimary">@color/void_text</item>
+        <item name="android:textColorSecondary">@color/void_text_secondary</item>
     </style>
 </resources>
