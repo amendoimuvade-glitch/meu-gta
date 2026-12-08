@@ -663,16 +663,58 @@ class MainActivity : AppCompatActivity() {
         return consultas.distinct().take(3)
     }
 
-    /** Pesquisa de verdade na internet (DuckDuckGo HTML, sem chave). */
+    /** Pesquisa de verdade na internet (sem chave de API).
+     * Tenta, nesta ordem: DuckDuckGo Lite (HTML simples e estável), DuckDuckGo
+     * HTML e Bing. O DuckDuckGo HTML mudou o formato e muitas vezes bloqueia
+     * o acesso direto, por isso o Lite é a primeira tentativa — sem ele o
+     * agente voltava sempre vazio. */
     private fun buscarNaWeb(consulta: String): List<ResultadoWeb> {
-        val url = URL(
-            "https://html.duckduckgo.com/html/?q=" + URLEncoder.encode(consulta, "UTF-8")
+        val q = URLEncoder.encode(consulta, "UTF-8")
+        val tentativas = listOf(
+            "https://lite.duckduckgo.com/lite/?q=$q",
+            "https://html.duckduckgo.com/html/?q=$q",
+            "https://www.bing.com/search?q=$q&setlang=pt-BR"
         )
-        val conn = url.openConnection() as HttpURLConnection
-        conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36")
+        for (endereco in tentativas) {
+            try {
+                val r = buscarNumEndereco(endereco)
+                if (r.isNotEmpty()) return r
+            } catch (e: Exception) {
+                // tenta o próximo endereço
+            }
+        }
+        return emptyList()
+    }
+
+    private fun buscarNumEndereco(endereco: String): List<ResultadoWeb> {
+        val conn = URL(endereco).openConnection() as HttpURLConnection
+        conn.setRequestProperty("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36")
+        conn.setRequestProperty("Accept-Language", "pt-BR,pt;q=0.9,en;q=0.8")
         conn.connectTimeout = 12000
         conn.readTimeout = 12000
+        if (conn.responseCode >= 400) throw java.io.IOException("HTTP ${conn.responseCode}")
         val html = conn.inputStream.bufferedReader().use { it.readText() }
+        val resultados = mutableListOf<ResultadoWeb>()
+        // DuckDuckGo Lite: <a rel="nofollow" class='result-link' href='...'>titulo</a>
+        val liteRe = Regex(
+            """class=['"]result-link['"][^>]*href=['"]([^'"]+)['"][^>]*>(.+?)</a>""",
+            RegexOption.DOT_MATCHES_ALL
+        )
+        val liteSnippetRe = Regex(
+            """class=['"]result-snippet['"][^>]*>(.+?)</td>""",
+            RegexOption.DOT_MATCHES_ALL
+        )
+        val liteLinks = liteRe.findAll(html).toList()
+        val liteSnippets = liteSnippetRe.findAll(html).toList()
+        for ((i, m) in liteLinks.withIndex()) {
+            val href = resolverHref(m.groupValues[1]) ?: continue
+            val titulo = limparHtml(m.groupValues[2])
+            val resumo = if (i < liteSnippets.size) limparHtml(liteSnippets[i].groupValues[1]) else ""
+            if (titulo.isNotBlank()) resultados += ResultadoWeb(titulo, fonteDe(href), href, resumo)
+            if (resultados.size >= 5) return resultados
+        }
+        if (resultados.isNotEmpty()) return resultados
+        // DuckDuckGo HTML (formato antigo + genérico via uddg=)
         val linkRe = Regex(
             """<a rel="nofollow" class="result__a" href="([^"]+)">(.+?)</a>""",
             RegexOption.DOT_MATCHES_ALL
@@ -683,27 +725,43 @@ class MainActivity : AppCompatActivity() {
         )
         val links = linkRe.findAll(html).toList()
         val snippets = snippetRe.findAll(html).toList()
-        val resultados = mutableListOf<ResultadoWeb>()
         for ((i, m) in links.withIndex()) {
-            var href = m.groupValues[1]
-            // Links do DuckDuckGo vêm como //duckduckgo.com/l/?uddg=<url codificada>.
-            if ("uddg=" in href) {
-                href = href.substringAfter("uddg=").substringBefore("&")
-                href = java.net.URLDecoder.decode(href, "UTF-8")
-            }
-            if (href.startsWith("//")) href = "https:$href"
-            if (!href.startsWith("http")) continue
+            val href = resolverHref(m.groupValues[1]) ?: continue
             val titulo = limparHtml(m.groupValues[2])
             val resumo = if (i < snippets.size) limparHtml(snippets[i].groupValues[1]) else ""
-            val fonte = try {
-                URL(href).host
-            } catch (e: Exception) {
-                href
-            }
-            if (titulo.isNotBlank()) resultados += ResultadoWeb(titulo, fonte, href, resumo)
+            if (titulo.isNotBlank()) resultados += ResultadoWeb(titulo, fonteDe(href), href, resumo)
+            if (resultados.size >= 5) return resultados
+        }
+        if (resultados.isNotEmpty()) return resultados
+        // Bing: <h2><a href="...">titulo</a></h2>
+        val bingRe = Regex(
+            """<h2><a href="([^"]+)"[^>]*>(.+?)</a></h2>""",
+            RegexOption.DOT_MATCHES_ALL
+        )
+        for (m in bingRe.findAll(html)) {
+            val href = resolverHref(m.groupValues[1]) ?: continue
+            val titulo = limparHtml(m.groupValues[2])
+            if (titulo.isNotBlank()) resultados += ResultadoWeb(titulo, fonteDe(href), href, "")
             if (resultados.size >= 5) break
         }
         return resultados
+    }
+
+    private fun resolverHref(hrefBruto: String): String? {
+        var href = hrefBruto
+        if ("uddg=" in href) {
+            href = href.substringAfter("uddg=").substringBefore("&")
+            href = java.net.URLDecoder.decode(href, "UTF-8")
+        }
+        if (href.startsWith("//")) href = "https:$href"
+        if (href.contains("duckduckgo.com") || href.contains("bing.com")) return null
+        return if (href.startsWith("http")) href else null
+    }
+
+    private fun fonteDe(href: String): String = try {
+        URL(href).host
+    } catch (e: Exception) {
+        href
     }
 
     private fun limparHtml(s: String): String = s
